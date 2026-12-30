@@ -5,13 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import {
-  addSubmission,
-  exportSubmissions,
-  listSubmissions,
+  addEntry,
+  exportEntries,
+  listEntries,
   loadLedger,
   saveLedger,
   summarizeByProgram,
-  updateSubmission,
+  updateEntry,
 } from '../src/ledger.js';
 
 const ledgerModuleUrl = new URL('../src/ledger.js', import.meta.url).href;
@@ -26,55 +26,55 @@ test('summarizeByProgram aggregates per program', () => {
   try {
     assert.deepEqual(summarizeByProgram({ file }), {});
 
-    addSubmission({ program: 'acme', title: 'Draft one', status: 'draft' }, { file });
-    const paid = addSubmission({ program: 'acme', title: 'Paid IDOR', status: 'submitted' }, { file });
-    updateSubmission(paid.id, { status: 'paid', payout: 500 }, { file });
-    addSubmission({ program: 'acme', title: 'Duplicate', status: 'duplicate' }, { file });
-    const accepted = addSubmission({ program: 'beta', title: 'Accepted XSS', status: 'accepted', payout: 125.5 }, { file });
-    updateSubmission(accepted.id, { status: 'accepted' }, { file });
+    addEntry({ program: 'acme', title: 'Draft one', status: 'draft' }, { file });
+    const closed = addEntry({ program: 'acme', title: 'Closed IDOR', status: 'exported' }, { file });
+    updateEntry(closed.id, { status: 'closed', amount: 500 }, { file });
+    addEntry({ program: 'acme', title: 'Duplicate', status: 'duplicate' }, { file });
+    const accepted = addEntry({ program: 'beta', title: 'Accepted XSS', status: 'accepted', amount: 125.5 }, { file });
+    updateEntry(accepted.id, { status: 'accepted' }, { file });
 
     const summary = summarizeByProgram({ file });
     assert.deepEqual(Object.keys(summary).sort(), ['acme', 'beta']);
     assert.deepEqual(summary.acme, {
       total: 3,
-      submitted: 2,
+      nonDraft: 2,
       accepted: 1,
       duplicates: 1,
-      payoutUsd: 500,
-      byStatus: { draft: 1, paid: 1, duplicate: 1 },
+      amountUsd: 500,
+      byStatus: { draft: 1, closed: 1, duplicate: 1 },
     });
     assert.equal(summary.beta.total, 1);
     assert.equal(summary.beta.accepted, 1);
-    assert.equal(summary.beta.payoutUsd, 125.5);
+    assert.equal(summary.beta.amountUsd, 125.5);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('exportSubmissions csv escapes fields and filters by status/program', () => {
+test('exportEntries csv escapes fields and filters by status/program', () => {
   const { dir, file } = tempLedger();
   try {
-    addSubmission(
+    addEntry(
       {
         program: 'acme',
         title: 'IDOR, invoice "v2"',
         asset: 'api.acme.test',
         severity: 'High',
-        status: 'submitted',
-        payout: 0,
+        status: 'exported',
+        amount: 0,
         report: 'reports/a.md',
         notes: 'line1\nline2',
       },
       { file },
     );
-    const second = addSubmission({ program: 'beta', title: 'XSS', status: 'paid', payout: 300 }, { file });
-    updateSubmission(second.id, { notes: 'with "quotes"' }, { file });
+    const second = addEntry({ program: 'beta', title: 'XSS', status: 'closed', amount: 300 }, { file });
+    updateEntry(second.id, { notes: 'with "quotes"' }, { file });
 
-    const csv = exportSubmissions({ file });
+    const csv = exportEntries({ file });
     const lines = csv.trim().split('\n');
     assert.equal(
       lines[0],
-      'id,program,title,asset,severity,status,payout_usd,submitted_at,updated_at,report,notes',
+      'id,program,title,asset,severity,status,amount_usd,recorded_at,updated_at,report,notes',
     );
     assert.equal(lines.length, 4, 'newline in notes keeps a quoted CSV record across lines');
     assert.ok(csv.includes('"IDOR, invoice ""v2"""'));
@@ -82,29 +82,29 @@ test('exportSubmissions csv escapes fields and filters by status/program', () =>
     assert.ok(csv.includes('"with ""quotes"""'));
     assert.ok(/^sub-/.test(lines[1]));
 
-    const filtered = exportSubmissions({ file, status: 'paid' });
+    const filtered = exportEntries({ file, status: 'closed' });
     const filteredLines = filtered.trim().split('\n');
     assert.equal(filteredLines.length, 2);
     assert.ok(filteredLines[1].includes(',beta,XSS,'));
 
-    const byProgram = exportSubmissions({ file, program: 'acme' });
+    const byProgram = exportEntries({ file, program: 'acme' });
     assert.ok(byProgram.includes('IDOR, invoice'));
     assert.ok(!byProgram.includes('XSS'));
 
-    assert.throws(() => exportSubmissions({ file, format: 'xml' }), /unsupported export format/);
+    assert.throws(() => exportEntries({ file, format: 'xml' }), /unsupported export format/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('exportSubmissions csv neutralizes formula-leading cells', () => {
+test('exportEntries csv neutralizes formula-leading cells', () => {
   const { dir, file } = tempLedger();
   try {
     const cells = ['=1+1', '+cmd', '-2+3', '@SUM(A1)', '\ttab', '\rcr', ' =1+1', '  @SUM(A1)', ' -2+3', '\t=1+1'];
     for (const title of cells) {
-      addSubmission({ program: 'acme', title, status: 'submitted' }, { file });
+      addEntry({ program: 'acme', title, status: 'exported' }, { file });
     }
-    const csv = exportSubmissions({ file });
+    const csv = exportEntries({ file });
     for (const cell of cells) {
       assert.ok(csv.includes(`'${cell}`), `expected neutralized cell ${JSON.stringify(cell)}`);
     }
@@ -117,47 +117,47 @@ test('exportSubmissions csv neutralizes formula-leading cells', () => {
   }
 });
 
-test('addSubmission and updateSubmission reject invalid payout values', () => {
+test('addEntry and updateEntry reject invalid amount values', () => {
   const { dir, file } = tempLedger();
   try {
-    const omitted = addSubmission({ program: 'acme', title: 'No payout' }, { file });
-    assert.equal(omitted.payout_usd, 0);
+    const omitted = addEntry({ program: 'acme', title: 'No amount' }, { file });
+    assert.equal(omitted.amount_usd, 0);
 
-    const stringPayout = addSubmission({ program: 'acme', title: 'String payout', payout: '250.5' }, { file });
-    assert.equal(stringPayout.payout_usd, 250.5);
+    const stringAmount = addEntry({ program: 'acme', title: 'String amount', amount: '250.5' }, { file });
+    assert.equal(stringAmount.amount_usd, 250.5);
 
     for (const bad of ['abc', NaN, -1, Infinity, -Infinity, '', '  ']) {
       assert.throws(
-        () => addSubmission({ program: 'acme', title: 'Bad payout', payout: bad }, { file }),
-        (err) => err instanceof Error && /invalid payout/.test(err.message),
-        `expected throw for payout ${String(bad)}`,
+        () => addEntry({ program: 'acme', title: 'Bad amount', amount: bad }, { file }),
+        (err) => err instanceof Error && /invalid amount/.test(err.message),
+        `expected throw for amount ${String(bad)}`,
       );
       assert.throws(
-        () => addSubmission({ program: 'acme', title: 'Bad payout_usd', payout_usd: bad }, { file }),
-        (err) => err instanceof Error && /invalid payout_usd/.test(err.message),
-        `expected throw for payout_usd ${String(bad)}`,
+        () => addEntry({ program: 'acme', title: 'Bad amount_usd', amount_usd: bad }, { file }),
+        (err) => err instanceof Error && /invalid amount_usd/.test(err.message),
+        `expected throw for amount_usd ${String(bad)}`,
       );
       assert.throws(
-        () => updateSubmission(omitted.id, { payout: bad }, { file }),
-        (err) => err instanceof Error && /invalid payout/.test(err.message),
+        () => updateEntry(omitted.id, { amount: bad }, { file }),
+        (err) => err instanceof Error && /invalid amount/.test(err.message),
       );
     }
-    assert.equal(loadLedger(file).submissions.length, 2, 'invalid adds must not be persisted');
-    assert.equal(updateSubmission(omitted.id, { payout_usd: 75 }, { file }).payout_usd, 75);
+    assert.equal(loadLedger(file).entries.length, 2, 'invalid adds must not be persisted');
+    assert.equal(updateEntry(omitted.id, { amount_usd: 75 }, { file }).amount_usd, 75);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('exportSubmissions markdown renders a table and escapes pipes', () => {
+test('exportEntries markdown renders a table and escapes pipes', () => {
   const { dir, file } = tempLedger();
   try {
-    const entry = addSubmission({ program: 'acme', title: 'A | B', status: 'submitted' }, { file });
-    const markdown = exportSubmissions({ file, format: 'markdown' });
+    const entry = addEntry({ program: 'acme', title: 'A | B', status: 'exported' }, { file });
+    const markdown = exportEntries({ file, format: 'markdown' });
     const lines = markdown.trim().split('\n');
     assert.equal(
       lines[0],
-      '| id | program | title | asset | severity | status | payout_usd | submitted_at | updated_at | report | notes |',
+      '| id | program | title | asset | severity | status | amount_usd | recorded_at | updated_at | report | notes |',
     );
     assert.equal(lines[1], '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
     assert.equal(lines.length, 3);
@@ -171,18 +171,18 @@ test('exportSubmissions markdown renders a table and escapes pipes', () => {
 test('saveLedger replaces the ledger atomically and cleans up temp files', () => {
   const { dir, file } = tempLedger();
   try {
-    addSubmission({ program: 'acme', title: 'Original', status: 'submitted' }, { file });
+    addEntry({ program: 'acme', title: 'Original', status: 'exported' }, { file });
     assert.deepEqual(fs.readdirSync(dir), ['ledger.json']);
 
-    assert.throws(() => saveLedger({ version: 1, submissions: [], bad: 1n }, file));
-    assert.equal(loadLedger(file).submissions.length, 1, 'failed save must not truncate the ledger');
+    assert.throws(() => saveLedger({ version: 1, entries: [], bad: 1n }, file));
+    assert.equal(loadLedger(file).entries.length, 1, 'failed save must not truncate the ledger');
     assert.deepEqual(fs.readdirSync(dir), ['ledger.json'], 'no temp or lock files should remain');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('addSubmission recovers from a stale lock file', () => {
+test('addEntry recovers from a stale lock file', () => {
   const { dir, file } = tempLedger();
   try {
     const lockPath = `${file}.lock`;
@@ -190,8 +190,8 @@ test('addSubmission recovers from a stale lock file', () => {
     const old = new Date(Date.now() - 60_000);
     fs.utimesSync(lockPath, old, old);
 
-    addSubmission({ program: 'acme', title: 'After stale lock' }, { file });
-    assert.equal(listSubmissions({ file }).length, 1);
+    addEntry({ program: 'acme', title: 'After stale lock' }, { file });
+    assert.equal(listEntries({ file }).length, 1);
     assert.equal(fs.existsSync(lockPath), false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -201,21 +201,21 @@ test('addSubmission recovers from a stale lock file', () => {
 test('loadLedger rejects invalid structures and normalizes top-level arrays', () => {
   const { dir, file } = tempLedger();
   try {
-    assert.deepEqual(loadLedger(file), { version: 1, submissions: [] });
+    assert.deepEqual(loadLedger(file), { version: 1, entries: [] });
 
     fs.writeFileSync(file, '');
-    assert.deepEqual(loadLedger(file), { version: 1, submissions: [] });
+    assert.deepEqual(loadLedger(file), { version: 1, entries: [] });
 
     const entries = [{ id: 'sub-1', program: 'acme', title: 'From array', status: 'draft' }];
     fs.writeFileSync(file, JSON.stringify(entries));
-    assert.deepEqual(loadLedger(file), { version: 1, submissions: entries });
+    assert.deepEqual(loadLedger(file), { version: 1, entries: entries });
 
-    const standard = { version: 1, submissions: entries, extra: true };
+    const standard = { version: 1, entries: entries, extra: true };
     fs.writeFileSync(file, JSON.stringify(standard));
-    assert.deepEqual(loadLedger(file), { version: 1, submissions: entries });
+    assert.deepEqual(loadLedger(file), { version: 1, entries: entries });
 
     const invalidValues = [
-      { version: 1, submissions: 'x' },
+      { version: 1, entries: 'x' },
       { version: 1 },
       {},
       null,
@@ -227,11 +227,11 @@ test('loadLedger rejects invalid structures and normalizes top-level arrays', ()
       fs.writeFileSync(file, raw);
       assert.throws(
         () => loadLedger(file),
-        (err) => err instanceof Error && /invalid ledger file/.test(err.message) && /submissions array/.test(err.message),
+        (err) => err instanceof Error && /invalid ledger file/.test(err.message) && /entries array/.test(err.message),
         `expected invalid shape error for ${raw}`,
       );
       assert.throws(
-        () => addSubmission({ program: 'acme', title: 'Should not overwrite' }, { file }),
+        () => addEntry({ program: 'acme', title: 'Should not overwrite' }, { file }),
         /invalid ledger file/,
       );
       assert.equal(fs.readFileSync(file, 'utf8'), raw, 'invalid ledger must not be overwritten');
@@ -241,12 +241,12 @@ test('loadLedger rejects invalid structures and normalizes top-level arrays', ()
   }
 });
 
-test('concurrent addSubmission calls across processes do not lose updates', async () => {  const { dir, file } = tempLedger();
+test('concurrent addEntry calls across processes do not lose updates', async () => {  const { dir, file } = tempLedger();
   try {
     const script = `
-      import { addSubmission } from ${JSON.stringify(ledgerModuleUrl)};
+      import { addEntry } from ${JSON.stringify(ledgerModuleUrl)};
       const input = JSON.parse(process.env.PROOF_TEST_INPUT);
-      addSubmission({ program: 'acme', title: input.title }, { file: input.file });
+      addEntry({ program: 'acme', title: input.title }, { file: input.file });
     `;
     const spawnAdd = (title) =>
       new Promise((resolve, reject) => {
@@ -268,10 +268,10 @@ test('concurrent addSubmission calls across processes do not lose updates', asyn
     const titles = Array.from({ length: 6 }, (_, i) => `concurrent-${i}`);
     await Promise.all(titles.map(spawnAdd));
 
-    const submissions = listSubmissions({ file });
-    assert.equal(submissions.length, titles.length);
-    assert.deepEqual(submissions.map((s) => s.title).sort(), [...titles].sort());
-    assert.equal(new Set(submissions.map((s) => s.id)).size, titles.length);
+    const entries = listEntries({ file });
+    assert.equal(entries.length, titles.length);
+    assert.deepEqual(entries.map((s) => s.title).sort(), [...titles].sort());
+    assert.equal(new Set(entries.map((s) => s.id)).size, titles.length);
     assert.equal(fs.existsSync(`${file}.lock`), false);
     assert.deepEqual(fs.readdirSync(dir), ['ledger.json']);
   } finally {

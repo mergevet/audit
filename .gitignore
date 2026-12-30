@@ -2,7 +2,7 @@ node_modules/
 .env
 data/
 .cache/
-# local state (targets, drafts, submissions, runbooks) — keep private until proven
+# local state (targets, drafts, reports, runbooks) — keep private
 programs/*.json
 reports/*.json
 reports/*.md

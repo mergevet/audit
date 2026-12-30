@@ -123,7 +123,7 @@ const REMEDIATION_BY_CATEGORY = {
   'supply-chain': 'Pin dependencies, review provenance and monitor advisories.',
 };
 
-const SYSTEM_PROMPT = `You are an expert bug-payout triager. Assess whether the given MergeVet audit finding is a real, reportable security bug for the target program.
+const SYSTEM_PROMPT = `You are an expert security triager. Assess whether the given MergeVet audit finding is a real, reportable security bug for the target program.
 
 Return ONLY one strict JSON object with exactly these keys and no surrounding prose or markdown:
 {

@@ -1,293 +1,222 @@
-# audit
+<p align="center">
+  <img src="docs/banner.png" alt="MergeVet audit — verified findings, proven by execution" width="100%">
+</p>
 
 <p align="center">
   <a href="https://github.com/mergevet/audit/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/mergevet/audit/ci.yml?branch=main&label=CI" alt="CI"></a>
   <img src="https://img.shields.io/badge/Node-%3E%3D20-339933?logo=node.js&logoColor=white" alt="Node >= 20">
   <img src="https://img.shields.io/badge/dependencies-zero-blue" alt="Zero dependencies">
-  <img src="https://img.shields.io/badge/banks-36%2C876%20patterns-5B5BD6" alt="36,876 patterns">
+  <img src="https://img.shields.io/badge/patterns-36%2C876-12B681" alt="36,876 patterns">
 </p>
 
-MergeVet audit workbench: curated pattern-bank search, codebase audit,
-sandbox proof-of-concept verification, and evidence-backed reports.
-Findings are proven by execution, not guessed.
+**MergeVet audit** is a verified-finding workbench: search curated bug and
+security pattern banks, audit a codebase, prove findings by executing them in
+a sandbox, and export evidence-backed reports. Findings are proven by
+execution, not guessed.
 
-The audit workbench behind MergeVet: search the curated **Bug Patterns Bank**
-(14,313 patterns) and **Security Patterns Bank** (22,563 patterns) locally,
-track programs, render submission-ready reports, keep a submission ledger, and
-talk to the MergeVet API. The sandbox proof gate from this repo is what MergeVet
-findings must pass before they are reported as real bugs.
+## What it does
+
+- **Pattern-bank search** — hybrid retrieval (embedding similarity + weighted
+  keyword coverage) over curated bug/security pattern banks and bundled
+  pattern packs, filterable by bank, language, and category.
+- **Codebase audit** — a deterministic local scan that surfaces
+  `file:line` candidates matched against the pattern banks, plus a client
+  for the MergeVet API (open PR review, repository audit, finding proof).
+- **Sandbox-verified findings** — run a proof-of-concept in an isolated
+  sandbox with an egress allowlist derived from your program scope, so a
+  finding is only reported once it actually reproduces.
+- **Reports** — structured report drafts with CVSS 3.1 scoring, a preflight
+  quality gate (cleanliness, scope, duplicate risk), and export to JSON,
+  Markdown, or a webhook you control.
+- **Ledger** — a local record of findings and their status, with per-program
+  summaries and CSV/Markdown export.
 
 ## Requirements
 
-- Node.js >= 20 (no npm dependencies)
-- Bank data in `data/` (gitignored): run `npm run fetch-data`
+- Node.js >= 20
+- No npm dependencies
+- The `browser` command additionally needs a Node.js release with a global
+  `WebSocket` (Node.js 22+, or Node.js 20.10+ run with
+  `--experimental-websocket`) and a local Chrome/Chromium.
+
+Pattern-bank data is not bundled with this repository; it lives in `data/`
+(gitignored). The bundled pack under `packs/` works without it. To use bank
+data you control, point the fetch script at a local copy or at git URLs:
+
+```bash
+AUDIT_BANK_SOURCE_DIR=/path/to/banks npm run fetch-data
+# or
+AUDIT_BUG_BANK_URL=<git-url> AUDIT_SECURITY_BANK_URL=<git-url> npm run fetch-data
+```
 
 ## Quick start
 
 ```bash
-npm run fetch-data          # pull/refresh Bug Bank + Security Bank into ./data
-node src/cli.js stats       # counts per bank/language/category
+node src/cli.js stats
 node src/cli.js search "ssrf redirect metadata endpoint" --top 5
 node src/cli.js search "innerHTML user input" --bank security --category xss
-node src/cli.js search "sql injection string concat" --lang typescript
+node src/cli.js scan ./my-repo --top 25
+node src/cli.js cvss "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
 ```
-
-`search` is a hybrid retriever (hashed embedding cosine + weighted keyword
-coverage − trap penalty), ported from `veriforgeai/sec-bank`. It loads both
-banks into one index (~1 s cold, cached under `data/.cache/`) and filters by
-bank, language, or category.
-
-Bundled pattern packs under `packs/` extend the banks: `java-dotnet-ruby.jsonl`
-(26 curated Java/.NET/Ruby patterns) and `claude-bughunter.jsonl` (572
-disclosed-report pattern blocks extracted from
-[elementalsouls/Claude-BugHunter](https://github.com/elementalsouls/Claude-BugHunter),
-covering 48 web vulnerability classes and 633 unique cited HackerOne reports).
-Regenerate the Claude-BugHunter pack from a source checkout with
-`node scripts/extract-claude-bughunter.mjs --source imports/claude-bughunter`.
 
 ## Commands
 
-### Banks
+Run `node src/cli.js --help` for the full list. The main groups:
 
-- `proof search <query...> [--bank bug|security] [--lang go] [--category xss] [--top 10] [--min-score 0.3] [--json]`
-- `proof show <pattern-id> [--json]`
-- `proof stats [--categories] [--json]`
-- `proof scan <dir|file> [--lang go] [--category xss] [--bank bug|security|pack] [--top 25] [--per-file 3] [--min-score 0.25] [--max-files 300] [--exclude data,runbooks] [--out scan.json] [--json]`
-
-`scan` is the deterministic, no-LLM pre-pass over a repo: it chunks each code
-file into overlapping line windows, scores them against the curated banks with
-the hybrid embedding + keyword signal, and prints `file:line` candidates
-(`pattern id`, root cause, guard). Use it before `audit`/`prove`/`triage`.
-
-### Programs (`programs/<slug>.json`)
+### Pattern banks and scanning
 
 ```bash
-node src/cli.js program add acme-cloud --name "Acme Cloud" --platform HackerOne \
-  --url https://hackerone.com/acme --scope-in "*.acme.test,api.acme.test" \
-  --scope-out "blog.acme.test"
-node src/cli.js program list
-node src/cli.js program show acme-cloud
+audit search <query...> [--bank bug|security|pack] [--lang go] [--category xss] [--top 10] [--json]
+audit show <pattern-id> [--json]
+audit stats [--categories] [--json]
+audit scan <dir|file> [--lang go] [--category xss] [--top 25] [--out scan.json] [--json]
+audit cvss <CVSS:3.1/...> [--json]
 ```
 
-### Reports (`templates/report.md`)
+`scan` is a deterministic pre-pass over a repository: it chunks each code
+file into overlapping line windows, scores them against the pattern banks,
+and prints `file:line` candidates with the matched pattern, root cause, and
+the guard that should have been there.
+
+### Programs, reports, and export
 
 ```bash
-node src/cli.js report init idor-invoice --program acme-cloud   # writes reports/idor-invoice.json
-# edit reports/idor-invoice.json, then:
-node src/cli.js report render reports/idor-invoice.json --out reports/idor-invoice.md
+audit program add acme-cloud --name "Acme Cloud" --url https://example.test/acme \
+  --scope-in "*.acme.test,api.acme.test" --scope-out "blog.acme.test"
+audit program list
+audit report init idor-invoice --program acme-cloud
+audit report render reports/idor-invoice.json --format markdown --out reports/idor-invoice.md
+audit preflight reports/idor-invoice.json --program acme-cloud
+audit export reports/idor-invoice.json --format json --out exports/idor-invoice.json
+audit export reports/idor-invoice.json --format webhook --dry-run
 ```
 
-The template covers Summary, Root cause, Steps to reproduce, Evidence, Impact,
-Remediation, References, plus CVSS/CWE/metadata fields. Submission-oriented
-templates omit internal fields (`Status`, `Bank patterns`). The HackerOne
-template keeps `## Impact` for rendered reports; `hackerOneReportBody` strips
-that section from `vulnerability_information` before POSTing because HackerOne
-appends its own `## Impact` from the separate `impact` attribute (avoids
-duplicate sections).
+Report drafts cover Summary, Root cause, Steps to reproduce, Evidence,
+Impact, Remediation, and References, plus CVSS/CWE metadata. The preflight
+gate checks that the final report is free of template artifacts, that the
+asset is inside the saved program scope, and that it does not duplicate a
+report already in your local corpus (optionally also checking online via
+web search with `--online`). Export runs the gate first; `--force` and
+`--skip-gate` override it. Where an exported report goes next is your
+decision — there is no built-in third-party submission flow.
 
-### Pre-submit quality gate
+### Triage and ledger
 
 ```bash
-# standalone gate check (exit 1 on any fail)
-audit preflight reports/idor-invoice.json --platform hackerone --program acme-cloud \
-  --team-handle acme --structured-scope-id 12345 --online
-audit preflight reports/idor-invoice.md --platform bugcrowd --program acme-cloud --json
-
-# submit runs the gate automatically; --skip-gate bypasses it, --force submits despite fails
-audit submit reports/idor-invoice.json --platform hackerone --team-handle acme --dry-run
+audit triage reports/audit-result.json --finding 0 --program acme-cloud --out reports/idor.json --ledger
+audit ledger add --program acme-cloud --title "IDOR in invoice API" --asset api.acme.test --severity High --status exported
+audit ledger list
+audit ledger set <id> --status closed --amount 500
+audit ledger summary --by-program
+audit ledger export --format csv --out exports/ledger.csv
 ```
 
-The gate (`src/presubmit.js`) checks: cleanliness (no `Status: draft`,
-`Bank patterns`, `{{placeholder}}`, duplicate `## Impact`, missing title/impact;
-HackerOne title ≤ 150 chars), scope (program `programs/<slug>.json` in/out
-scope, including path-scoped GitHub source entries), duplicates (local reports
-corpus + optional `--online` HackerOne Hacktivity/Keenable search), and
-HackerOne `submission_eligibility` (identity verification, trial-report quota /
-signal requirement, required asset/weakness) via
-`GET /v1/hackers/programs/<handle>`. `--skip-checks cleanliness,duplicates`
-selects checks to skip. With `--dry-run`, gate failures still print the request
-body but set exit code 1.
+Ledger statuses: `draft`, `exported`, `triaged`, `duplicate`, `accepted`,
+`closed`, `rejected`.
 
-### Triage bridge (finding → draft → ledger)
+### Validation and recon
 
 ```bash
-# MergeVet audit result (saved JSON) or a live job id -> draft JSON
-node src/cli.js triage reports/audit-result.json --finding 0 --program acme \
-  --out reports/idor.json --ai --ledger
-node src/cli.js report from-audit audit-2a86... --finding <finding-id> --program acme \
-  --out reports/idor.json --ai
-node src/cli.js ai triage reports/findings.json --finding <finding-id> --out reports/idor.json
-node src/cli.js ledger add --from-report reports/idor.json --status draft
+audit import https://github.com/owner/repo --ref main --out imports/target.json
+audit scope acme-cloud https://api.acme.test/v1/users
+audit replay capture.har --program acme-cloud --out evidence/replay.md
+audit recon subs acme.test
+audit recon crawl https://app.acme.test --program acme-cloud --out recon/acme.json
+audit recon js bundle.js
+audit recon openapi openapi.json
+audit dedupe reports/idor-invoice.json --corpus reports --online
+audit poc ./poc.py --program acme-cloud
+audit monitor snapshots/acme.json recon/acme.json
+audit browser https://app.acme.test --screenshot shot.png
+audit semgrep ./target-repo --config p/security-audit --out recon/semgrep.json
+audit nuclei https://app.acme.test --program acme-cloud --severity high,critical --json
 ```
 
-`triage` deterministically builds a valid draft (title, asset, severity, CWE
-heuristic, steps, evidence block, pattern hints); `--ai` additionally asks the
-configured LLM (0G `deepseek-v4.1-flash-1214-abliterated`) for verdict,
-severity/CVSS/CWE, summary, steps, impact, root cause, remediation and a
-duplicate-check query. `--ledger` records the draft in `ledger.json`.
-
-### Ledger (`ledger.json`)
-
-```bash
-node src/cli.js ledger add --program acme-cloud --title "IDOR in invoice API" \
-  --asset api.acme.test --severity High --status submitted --report reports/idor-invoice.md
-node src/cli.js ledger list
-node src/cli.js ledger set sub-... --status paid --payout 500
-node src/cli.js ledger summary
-node src/cli.js ledger add --from-report reports/idor.json --status draft
-```
-
-Statuses: `draft`, `submitted`, `triaged`, `duplicate`, `accepted`, `paid`, `rejected`.
+`poc` executes a proof-of-concept in a sandbox whose network egress is
+limited to the program's in-scope hosts (plus any `--domain` you add), and
+reports the exit code, output, and effective egress policy.
 
 ### MergeVet API
 
-Uses `MERGEVET_BASE_URL` (default `https://mergevet.com`) and `MERGEVET_API_KEY`
-(required for audit/prove; open review needs no key). Flags `--base-url` and
-`--api-key` override.
-
 ```bash
-node src/cli.js api health
-node src/cli.js api banks
-node src/cli.js pr https://github.com/owner/repo/pull/123   # open review + poll
-node src/cli.js pr ./change.diff [--no-wait] [--json]
-MERGEVET_API_KEY=<your-mergevet-api-key> node src/cli.js audit ./target-repo --repo owner/repo
-```
-
-The client (`src/client.js`) also exposes `submitAudit`, `getAudit`,
-`waitForAudit`, `proveFinding`, `provePatchLoop`, and `dedupeAdvisory`.
-
-LLM helper (`src/llm.js`, OpenAI-compatible): `proof ai <prompt...>` uses the
-0G router model `deepseek-v4.1-flash-1214-abliterated` (env `LLM_BASE_URL`,
-`LLM_MODEL`, `LLM_API_KEY`; falls back to `VERIFORGE_AI_MODEL_*`).
-
-`.env` in the repo root is loaded automatically (mode 600, gitignored). Useful
-variables: `MERGEVET_BASE_URL`, `MERGEVET_API_KEY`, `MERGEVET_TENANT`,
-`FIRECRAWL_API_KEY`, `KEENABLE_API_KEY` / `KEENABLE_API_URL`, `E2B_API_KEY`,
-`HACKERONE_API_USERNAME` / `HACKERONE_API_TOKEN`, `BUGCROWD_API_TOKEN`,
-`AUDIT_WEBHOOK_URL`.
-
-### Verified finding workflow (P0–P2)
-
-```bash
-# Scope + import + audit
-audit import https://github.com/owner/repo --ref main --out imports/target.json
-audit scope acme https://api.acme.test/v1/users
-audit audit https://github.com/owner/repo --repo owner/repo   # or a local dir
+audit api health
+audit api banks
+audit pr https://github.com/owner/repo/pull/123
+audit audit https://github.com/owner/repo --repo owner/repo
 audit prove <audit-job-id> <finding-id>
-
-# Reports (CVSS 3.1 auto-score, platform templates) + submission
-audit cvss "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
-audit report init idor-invoice --program acme
-audit report render reports/idor-invoice.json --platform hackerone --out reports/idor-invoice.md
-audit submit reports/idor-invoice.json --platform hackerone --dry-run
-audit submit reports/idor-invoice.md --platform hackerone --team-handle acme
-
-# Tracker
-audit ledger add --program acme --title "IDOR invoice" --severity High --status submitted
-audit ledger summary --by-program
-audit ledger export --format csv --out exports/ledger.csv
-
-# Live replay with egress allowlist (curl / HAR)
-audit replay capture.har --program acme --out evidence/replay.md
-
-# Recon
-audit recon subs acme.test
-audit recon crawl https://app.acme.test --program acme --out recon/acme.json
-audit recon crawl https://app.acme.test --provider firecrawl     # JS-heavy sites
-audit recon crawl https://app.acme.test --provider auto          # static, Firecrawl fallback if thin
-audit recon js bundle.js
-audit recon openapi openapi.json
-audit recon search "site:acme.test api docs" --provider keenable
-
-# Duplicate check, IDOR, race, monitor, sandbox PoC
-audit dedupe reports/idor-invoice.json --corpus disclosures --online --provider auto  # local + HackerOne Hacktivity GraphQL + Keenable
-audit idor idor-config.json
-audit race race-config.json
-audit monitor snapshots/acme.json recon/acme.json
-audit monitor watch "acme.test new subdomain" --name acme-assets     # Keenable live monitor
-audit monitor list
-audit monitor check <monitor-id>
-audit poc ./poc.py --program acme                    # E2B + scope-derived egress allowlist
-audit poc ./poc.py --program acme --domain api.acme.test --allow-internet
-audit poc ./poc.py --program acme --env-file poc.env   # authenticated web exploit (cookies/tokens in protected env file)
-audit poc ./poc.py --program acme --env DEBUG=1        # non-sensitive ad-hoc env var
-audit submit reports/idor-invoice.json --platform hackerone \
-  --credentials-file "/path/to/hackerone-creds" --dry-run
-
-# Browser (CDP, system Chrome) + providers status
-audit browser https://app.acme.test --screenshot shot.png
-audit providers
-
-# Local scanners (require semgrep / nuclei binaries; SEMGREP_BIN / NUCLEI_BIN override)
-audit semgrep ./target-repo --config p/security-audit --max-findings 100 --out recon/semgrep.json
-audit nuclei https://app.acme.test --program acme --templates http/technologies --severity high,critical --rate 5 --json
-audit nuclei targets.txt --program acme --header "X-Proof-Research: <username>" --out recon/nuclei.json
 ```
 
-`proof semgrep` normalizes Semgrep JSON (`ruleId`, `file`, `line`, severity, message, CWE, fingerprint, …).
-`proof nuclei` runs Nuclei JSONL, filters hits to `--program` scope, and normalizes findings (`templateId`, `matchedAt`, severity, CVSS/CWE, …). Both save normalized JSON via `--out`; their finding fields are tool-specific
-(`ruleId`/`file`/`line` vs `templateId`/`matchedAt`), so map them before feeding `triage` directly.
+Open review needs no key; repository audit and finding proof use
+`AUDIT_API_KEY`. `AUDIT_API_BASE_URL` overrides the API endpoint.
 
-Cloud providers (optional, all zero-dep HTTP adapters in `src/providers/`):
-Firecrawl (scrape/map/crawl/search), Keenable (search + live monitors), E2B
-(sandbox PoC execution with egress allowlist). Adapters read credentials from
-env at call time; missing keys simply disable the provider.
+## Configuration
 
-Local state is gitignored: `programs/`, `reports/`, `imports/`, `recon/`,
-`snapshots/`, `evidence/`, `ledger.json`, `runbooks/`.
+Configuration is via environment variables; a `.env` file in the repository
+root is loaded automatically when present (keep it mode `600`; it is
+gitignored). Everything is optional — unconfigured integrations simply stay
+off, and `audit providers` shows what is configured without printing values.
 
-## Data layout (gitignored)
+| Variable | Purpose |
+|---|---|
+| `AUDIT_API_BASE_URL`, `AUDIT_API_KEY`, `AUDIT_API_TENANT` | MergeVet API client |
+| `AUDIT_LLM_BASE_URL`, `AUDIT_LLM_MODEL`, `AUDIT_LLM_API_KEY` | Optional OpenAI-compatible LLM helper (`audit ai`, `triage --ai`) |
+| `AUDIT_FETCH_API_KEY`, `AUDIT_FETCH_API_URL` | Optional web-fetch service (JS-heavy crawl fallback, search) |
+| `AUDIT_SEARCH_API_KEY`, `AUDIT_SEARCH_API_URL` | Optional web-search service (online duplicate check, live monitors) |
+| `AUDIT_SANDBOX_API_KEY`, `AUDIT_SANDBOX_API_URL`, `AUDIT_SANDBOX_RUNTIME_URL`, `AUDIT_SANDBOX_TEMPLATE_ID` | Optional sandbox service for proof-of-concept execution |
+| `AUDIT_EXPORT_WEBHOOK_URL`, `AUDIT_EXPORT_WEBHOOK_TOKEN` | Default webhook export target |
+| `AUDIT_BANK_SOURCE_DIR`, `AUDIT_BUG_BANK_URL`, `AUDIT_SECURITY_BANK_URL` | Pattern-bank data source for `npm run fetch-data` |
+| `AUDIT_LEDGER`, `AUDIT_PROGRAMS_DIR` | Local state locations |
+| `AUDIT_SEMGREP_BIN`, `AUDIT_NUCLEI_BIN`, `AUDIT_CHROME_PATH` | Local tool binary paths |
+| `GITHUB_TOKEN` | Optional, for repository import rate limits |
 
-```
-data/
-  bug-bank/*.json                 14,313 curated bug patterns (from veriforgeai/veriforge)
-  bug-bank-entry.schema.json
-  sec-bank/data/patterns.jsonl    22,563 curated security patterns (from veriforgeai/sec-bank)
-  sec-bank/data/index.json        upstream embedding index (from VPS; optional)
-  .cache/bug-bank-vectors.json    local sparse embedding cache (auto-built)
-```
+No endpoint or model is bundled for the optional services: you supply the
+base URL and credentials for the services you use.
 
-`data/` is gitignored because bank data stays out of this public repo while `veriforgeai/sec-bank`
-is private. Local state (`programs/*.json`, `reports/*`, `ledger.json`) is also
-gitignored until a report is ready to publish.
+## Architecture
+
+Outcome-level view; each module is a small, dependency-free unit:
+
+- **Pattern-bank search** — bank/pack loading, a unified index, and hybrid
+  retrieval shared by `search` and `scan`.
+- **Codebase audit** — deterministic scanning, repository import, scope
+  matching with egress allowlists, and the MergeVet API client.
+- **Sandbox-verified findings** — proof-of-concept execution in an isolated
+  sandbox, with scope-derived network restrictions and normalized results.
+- **Reports and ledger** — draft rendering, CVSS scoring, the preflight
+  quality gate, report export, and the local findings ledger.
+- **Optional integrations** — web fetch, web search, sandbox, local
+  scanners, and an LLM helper, each behind a small adapter configured by
+  the environment variables above.
+
+Local state is gitignored: `data/`, `programs/`, `reports/`, `imports/`,
+`recon/`, `snapshots/`, `evidence/`, `ledger.json`.
 
 ## Development
 
 ```bash
-npm test          # node --test (bank tests skip when data/ is missing)
+npm test   # node --test; bank tests skip when data/ is absent
 ```
 
 ## Layout
 
 ```
-src/embed.js        deterministic hashing embedding + sparse cosine
-src/banks.js        load Bug/Security banks + packs, unified index, hybrid search
-src/scan.js         deterministic repo scan -> file:line bank candidates (no LLM)
-src/triage.js       MergeVet finding -> report draft -> LLM triage -> ledger input
-src/client.js       MergeVet REST client (fetch, no deps)
+src/banks.js        pattern-bank loading, unified index, hybrid search
+src/packs.js        bundled pattern-pack loader
+src/scan.js         deterministic repository scan -> file:line candidates
+src/client.js       MergeVet API client
+src/triage.js       audit finding -> report draft -> ledger entry
+src/report.js       report templates and draft helpers
+src/preflight.js    report quality gate (cleanliness, scope, duplicates)
+src/export.js       report export (JSON, Markdown, webhook)
+src/ledger.js       findings ledger, summaries, CSV/Markdown export
 src/programs.js     program scope store
-src/report.js       report templates + draft helpers (CVSS auto-score, platforms)
-src/ledger.js       submission ledger, per-program summary, CSV/Markdown export
-src/bundle.js       pack a directory into an audit files[] bundle
-src/repo-import.js  GitHub/local repo import (parse URLs, shallow clone)
-src/cvss.js         CVSS 3.1 base score + severity
-src/scope.js        scope matching + egress allowlist (wildcards, CIDR)
-src/http-replay.js  curl/HAR parsing + scope-checked replay + evidence
-src/recon.js        crt.sh subdomains, crawler, JS endpoints, OpenAPI/YAML
-src/dedupe.js       local corpus similarity + Hacktivity best-effort + OSV wrapper
-src/idor.js         two-account IDOR/BOLA comparison
-src/race.js         concurrency race tester
-src/monitor.js      asset snapshots + diff
-src/crawl-auto.js   static crawl with Firecrawl fallback when thin
-src/poc.js          E2B PoC execution with program scope egress allowlist
-src/presubmit.js    pre-submit quality gate (cleanliness, scope, dedupe, H1 eligibility)
-src/submit.js       HackerOne / Bugcrowd / webhook submission API (dry-run)
-src/browser.js      headless Chrome via CDP (zero-dep)
-src/terminal.js     terminal-safe output sanitizer (ANSI/OSC + C0/C1 controls)
-src/packs.js        loader for extra pattern packs (Java/C#/Ruby + Claude-BugHunter)
-src/providers/      optional Firecrawl, Keenable, E2B, Semgrep, Nuclei adapters (HTTP + local-binary)
-src/runtime.js      program argument resolver
-src/cli.js          CLI entry point
-scripts/            data fetch + Claude-BugHunter pack extractor
-packs/              curated pattern packs (jsonl)
+src/scope.js        scope matching and egress allowlist
+src/poc.js          sandbox proof-of-concept execution
+src/recon.js        subdomain, crawl, JS endpoint, and OpenAPI recon
+src/dedupe.js       duplicate detection (local corpus + web search)
+src/providers/      optional service adapters and local scanner runners
+src/cli.js          command-line entry point
+packs/              bundled pattern packs (JSONL)
+templates/          report templates
+scripts/            pattern-bank data fetch
 ```

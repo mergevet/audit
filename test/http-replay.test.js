@@ -185,7 +185,7 @@ test('parseCurl supports bash ANSI-C quoting and decodes escapes', () => {
 });
 
 test('parseCurl handles --data-urlencode forms and @file data', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-curl-data-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-curl-data-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   const payloadFile = path.join(dir, 'payload.txt');
@@ -245,7 +245,7 @@ test('parseCurl parses clustered short options and attached values', () => {
 });
 
 test('parseCurl applies -I, --oauth2-bearer, --json, -T, and -F semantics', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-curl-options-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-curl-options-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const uploadFile = path.join(dir, 'upload.txt');
   fs.writeFileSync(uploadFile, 'upload body\n');
@@ -401,7 +401,7 @@ test('parseHar drops HTTP/2 pseudo-headers from request and response headers', (
 });
 
 test('loadRequests reads .json, .har, and .curl files', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-replay-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-replay-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   const singleJson = path.join(dir, 'one.json');
@@ -715,7 +715,7 @@ test('replayRequest validates request shape', async () => {
 });
 
 test('formatEvidence renders request/response markdown and saveEvidence writes it', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-evidence-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-evidence-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   const result = {
@@ -764,7 +764,7 @@ test('formatEvidence renders request/response markdown and saveEvidence writes i
 });
 
 test('formatEvidence redacts credential headers without mutating the raw result', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-evidence-redact-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-evidence-redact-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   const result = {

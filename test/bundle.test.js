@@ -6,7 +6,7 @@ import path from 'node:path';
 import { collectFiles } from '../src/bundle.js';
 
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'proof-bundle-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'audit-bundle-'));
 }
 
 test('collectFiles clips oversized files on UTF-8 boundaries without splitting surrogate pairs', () => {

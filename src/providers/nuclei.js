@@ -486,7 +486,7 @@ export function parseNucleiJsonl(input, options = {}) {
  * Check whether the Nuclei binary is runnable. `runner` is injectable for
  * tests and follows the spawnSync result shape.
  */
-export function isInstalled({ bin = process.env.NUCLEI_BIN || 'nuclei', runner = defaultRunner } = {}) {
+export function isInstalled({ bin = process.env.AUDIT_NUCLEI_BIN || 'nuclei', runner = defaultRunner } = {}) {
   if (!bin || typeof bin !== 'string') return false;
   try {
     const result = runner(bin, ['-version'], {
@@ -508,7 +508,7 @@ export function isInstalled({ bin = process.env.NUCLEI_BIN || 'nuclei', runner =
  */
 export function scanWithNuclei({
   targets,
-  bin = process.env.NUCLEI_BIN || 'nuclei',
+  bin = process.env.AUDIT_NUCLEI_BIN || 'nuclei',
   program,
   templates,
   severity,

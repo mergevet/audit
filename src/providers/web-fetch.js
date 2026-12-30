@@ -1,36 +1,37 @@
 /**
- * Optional Firecrawl adapter (v2 REST API).
+ * Optional web-fetch adapter (v2 REST API).
  *
- * Endpoints verified against https://docs.firecrawl.dev/api-reference/v2-openapi.json:
+ * Endpoints verified against the configured fetch service API:
  *   POST {baseUrl}/v2/scrape
  *   POST {baseUrl}/v2/map
  *   POST {baseUrl}/v2/crawl        -> { id }
  *   GET  {baseUrl}/v2/crawl/{id}   -> { status, data?, next? }
  *   POST {baseUrl}/v2/search       -> { data: { web: [...] } }
  *
- * Auth: Authorization: Bearer <FIRECRAWL_API_KEY>.
+ * Auth: Authorization: Bearer <AUDIT_FETCH_API_KEY>.
  * Zero runtime dependencies.
  */
 
-const DEFAULT_BASE_URL = 'https://api.firecrawl.dev';
 const DEFAULT_TIMEOUT_MS = 30000;
 const CRAWL_TIMEOUT_MS = 180000;
 
-export class FirecrawlError extends Error {
+export class WebFetchError extends Error {
   constructor(message, { status, body } = {}) {
     super(message);
-    this.name = 'FirecrawlError';
+    this.name = 'WebFetchError';
     this.status = status;
     this.body = body;
   }
 }
 
 export function isConfigured(env = process.env) {
-  return Boolean(env.FIRECRAWL_API_KEY);
+  return Boolean(env.AUDIT_FETCH_API_KEY && env.AUDIT_FETCH_API_URL);
 }
 
 function normalizeBaseUrl(raw) {
-  return String(raw || DEFAULT_BASE_URL).replace(/\/+$/, '');
+  const value = String(raw ?? '').replace(/\/+$/, '');
+  if (!value) throw new Error('service base URL is not configured: set AUDIT_FETCH_API_URL');
+  return value;
 }
 
 function jsonHeaders(apiKey) {
@@ -85,7 +86,7 @@ export function buildScrapeRequest(apiKey, baseUrl, {
   timeoutMs = DEFAULT_TIMEOUT_MS,
   ...extra
 } = {}) {
-  if (!url) throw new Error('Firecrawl scrape requires a url');
+  if (!url) throw new Error('web-fetch scrape requires a url');
   const body = { url, formats, onlyMainContent, ...extra };
   return {
     url: `${normalizeBaseUrl(baseUrl)}/v2/scrape`,
@@ -106,7 +107,7 @@ export function buildMapRequest(apiKey, baseUrl, {
   timeoutMs = DEFAULT_TIMEOUT_MS,
   ...extra
 } = {}) {
-  if (!url) throw new Error('Firecrawl map requires a url');
+  if (!url) throw new Error('web-fetch map requires a url');
   const body = {
     url,
     ...(limit !== undefined ? { limit } : {}),
@@ -134,8 +135,8 @@ export function buildCrawlRequest(apiKey, baseUrl, {
   timeoutMs = CRAWL_TIMEOUT_MS,
   ...extra
 } = {}) {
-  if (!url) throw new Error('Firecrawl crawl requires a url');
-  // Firecrawl v2 calls this `maxDiscoveryDepth`; `maxDepth` is a convenience alias.
+  if (!url) throw new Error('web-fetch crawl requires a url');
+  // web-fetch v2 calls this `maxDiscoveryDepth`; `maxDepth` is a convenience alias.
   const discoveryDepth = maxDiscoveryDepth !== undefined ? maxDiscoveryDepth : maxDepth;
   const body = {
     url,
@@ -161,7 +162,7 @@ export function buildSearchRequest(apiKey, baseUrl, {
   timeoutMs = DEFAULT_TIMEOUT_MS,
   ...extra
 } = {}) {
-  if (!query) throw new Error('Firecrawl search requires a query');
+  if (!query) throw new Error('web-fetch search requires a query');
   const body = { query, limit, ...extra };
   return {
     url: `${normalizeBaseUrl(baseUrl)}/v2/search`,
@@ -251,20 +252,20 @@ function defaultSleep(ms) {
 }
 
 /**
- * Create a Firecrawl client. Credentials are read when the client is created
- * (defaults to process.env.FIRECRAWL_API_KEY at call time) and a clear error is
+ * Create a web-fetch client. Credentials are read when the client is created
+ * (defaults to process.env.AUDIT_FETCH_API_KEY at call time) and a clear error is
  * thrown when a method is called without a key.
  */
-export function createFirecrawlClient({
-  apiKey = process.env.FIRECRAWL_API_KEY,
-  baseUrl = process.env.FIRECRAWL_API_URL || DEFAULT_BASE_URL,
+export function createWebFetchClient({
+  apiKey = process.env.AUDIT_FETCH_API_KEY,
+  baseUrl = process.env.AUDIT_FETCH_API_URL,
   fetchImpl = fetch,
   sleep: sleepImpl = defaultSleep,
 } = {}) {
-  const base = normalizeBaseUrl(baseUrl);
+  const base = String(baseUrl ?? '').replace(/\/+$/, '');
 
   function requireKey() {
-    if (!apiKey) throw new Error('FIRECRAWL_API_KEY is not set');
+    if (!apiKey) throw new Error('AUDIT_FETCH_API_KEY is not set');
     return apiKey;
   }
 
@@ -274,15 +275,15 @@ export function createFirecrawlClient({
     const parsed = parseBody(text);
     if (!res.ok) {
       const detail = detailOf(parsed, text);
-      throw new FirecrawlError(
-        `Firecrawl ${method} ${path} failed: ${res.status}${detail ? ` ${detail}` : ''}`,
+      throw new WebFetchError(
+        `web-fetch ${method} ${path} failed: ${res.status}${detail ? ` ${detail}` : ''}`,
         { status: res.status, body: parsed },
       );
     }
     if (parsed && typeof parsed === 'object' && parsed.success === false) {
       const detail = detailOf(parsed, text);
-      throw new FirecrawlError(
-        `Firecrawl ${method} ${path} failed: ${detail || 'success=false'}`,
+      throw new WebFetchError(
+        `web-fetch ${method} ${path} failed: ${detail || 'success=false'}`,
         { status: res.status, body: parsed },
       );
     }
@@ -335,7 +336,7 @@ export function createFirecrawlClient({
       if (start.data) {
         return { id: null, status: start.status || 'completed', pages: start.data.map(normalizeCrawlPage) };
       }
-      throw new FirecrawlError('Firecrawl POST /v2/crawl returned no crawl id', { status: 200, body: startBody });
+      throw new WebFetchError('web-fetch POST /v2/crawl returned no crawl id', { status: 200, body: startBody });
     }
 
     const deadline = Date.now() + timeoutMs;
@@ -349,7 +350,7 @@ export function createFirecrawlClient({
     while (true) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
-        throw new FirecrawlError(`Firecrawl crawl ${id} timed out after ${timeoutMs}ms`, { status: undefined, body: lastBody });
+        throw new WebFetchError(`web-fetch crawl ${id} timed out after ${timeoutMs}ms`, { status: undefined, body: lastBody });
       }
       const pollReq = {
         url: currentUrl,
@@ -365,7 +366,7 @@ export function createFirecrawlClient({
 
       if (parsed.status === 'failed' || parsed.status === 'cancelled' || parsed.status === 'canceled') {
         const detail = detailOf(parsed.root?.error ?? parsed.root?.status ?? 'failed', '');
-        throw new FirecrawlError(`Firecrawl crawl ${id} ${parsed.status}: ${detail}`, { status: 200, body });
+        throw new WebFetchError(`web-fetch crawl ${id} ${parsed.status}: ${detail}`, { status: 200, body });
       }
 
       const done = parsed.status === 'completed' || (!parsed.status && parsed.data !== null);
@@ -377,20 +378,20 @@ export function createFirecrawlClient({
           let resolvedNext;
           try {
             // Resolve relative pagination links against the current crawl URL
-            // so path-prefixed base URLs (e.g. https://proxy.test/firecrawl)
+            // so path-prefixed base URLs (e.g. https://proxy.test/fetch)
             // keep their prefix.
             resolvedNext = new URL(String(nextUrl), currentUrl);
           } catch {
-            throw new FirecrawlError(
-              `Firecrawl crawl ${id} returned invalid next URL: ${nextUrl}`,
+            throw new WebFetchError(
+              `web-fetch crawl ${id} returned invalid next URL: ${nextUrl}`,
               { status: 200, body },
             );
           }
           const outsideBasePath =
             basePath !== '' && resolvedNext.pathname !== basePath && !resolvedNext.pathname.startsWith(`${basePath}/`);
           if (resolvedNext.origin !== baseOrigin || outsideBasePath) {
-            throw new FirecrawlError(
-              `Firecrawl crawl ${id} returned cross-origin or outside-base-path next URL: ${resolvedNext.href}`,
+            throw new WebFetchError(
+              `web-fetch crawl ${id} returned cross-origin or outside-base-path next URL: ${resolvedNext.href}`,
               { status: 200, body },
             );
           }
@@ -398,7 +399,7 @@ export function createFirecrawlClient({
           seenNext.add(resolvedNext.href);
           const remainingNext = deadline - Date.now();
           if (remainingNext <= 0) {
-            throw new FirecrawlError(`Firecrawl crawl ${id} timed out after ${timeoutMs}ms`, { status: undefined, body: lastBody });
+            throw new WebFetchError(`web-fetch crawl ${id} timed out after ${timeoutMs}ms`, { status: undefined, body: lastBody });
           }
           currentUrl = resolvedNext.href;
           const nextReq = {

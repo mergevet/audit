@@ -278,141 +278,6 @@ export function findDuplicates(query, corpus, { top = 5, threshold = 0.3 } = {})
   return results.slice(0, max);
 }
 
-// Hacktivity search. HackerOne's `search` field requires an `index` argument;
-// `CompleteHacktivityReportIndex` searches disclosed reports and returns
-// HacktivityDocument nodes nested under `edges`.
-const HACKERONE_SEARCH_QUERY = `query HacktivitySearch($query: String!, $limit: Int!) {
-  search(index: CompleteHacktivityReportIndex, query_string: $query, first: $limit) {
-    edges {
-      node {
-        ... on HacktivityDocument {
-          id
-          _id
-          severity_rating
-          disclosed_at
-          report {
-            title
-            url
-          }
-          team {
-            handle
-            name
-          }
-        }
-      }
-    }
-  }
-}`;
-
-export const HACKERONE_GRAPHQL_URL = 'https://hackerone.com/graphql';
-
-/** Build the POST body for the HackerOne Hacktivity GraphQL search. */
-export function buildHackerOneSearchQuery(query, limit = 5) {
-  const n = Number(limit);
-  const safeLimit = Number.isFinite(n) && n > 0 ? Math.floor(n) : 5;
-  return {
-    query: HACKERONE_SEARCH_QUERY,
-    variables: { query: String(query ?? ''), limit: safeLimit },
-  };
-}
-
-function parseJsonSafe(text) {
-  try {
-    return { ok: true, value: JSON.parse(text) };
-  } catch {
-    return { ok: false, value: null };
-  }
-}
-
-function extractHackerOneMatches(payload, limit) {
-  const errors = Array.isArray(payload?.errors) ? payload.errors : [];
-  const search = payload?.data?.search;
-  if (!search || typeof search !== 'object') {
-    if (errors.length > 0) return { ok: false, error: String(errors[0]?.message ?? 'GraphQL error'), matches: [] };
-    return { ok: false, error: 'unexpected response shape', matches: [] };
-  }
-  let nodes;
-  if (Array.isArray(search.edges)) {
-    nodes = search.edges.map((edge) => edge?.node).filter((node) => node && typeof node === 'object');
-  } else if (Array.isArray(search.nodes)) {
-    nodes = search.nodes.filter((node) => node && typeof node === 'object');
-  } else {
-    return { ok: false, error: 'unexpected response shape', matches: [] };
-  }
-  const matches = [];
-  for (const node of nodes) {
-    const report = node.report && typeof node.report === 'object' ? node.report : {};
-    const team = node.team && typeof node.team === 'object' ? node.team : {};
-    const id = node.id ?? node._id ?? report.id ?? node.report_id ?? '';
-    const title = node.title ?? report.title ?? node.name ?? '';
-    const nodeUrl = node.url ?? report.url;
-    const url = nodeUrl ?? (node.url_path ? `https://hackerone.com${node.url_path}` : '');
-    const severity = node.severity ?? node.severity_rating ?? '';
-    const disclosedAt = node.disclosed_at ?? '';
-    const teamHandle = team.handle ?? node.team_handle ?? '';
-    const teamName = team.name ?? node.team_name ?? '';
-    const match = { id: String(id), title: String(title) };
-    if (url) match.url = String(url);
-    if (severity) match.severity = String(severity);
-    if (disclosedAt) match.disclosed_at = String(disclosedAt);
-    if (teamHandle) match.team_handle = String(teamHandle);
-    if (teamName) match.team_name = String(teamName);
-    if (match.id || match.title) matches.push(match);
-    if (matches.length >= limit) break;
-  }
-  return { ok: true, matches };
-}
-
-/**
- * Best-effort online duplicate check against HackerOne Hacktivity. Never
- * throws: network errors, non-2xx responses, invalid JSON and unexpected
- * payload shapes all resolve to { ok: false, error, matches: [] }.
- */
-export async function checkOnline({ query = '', fetchImpl = fetch, timeoutMs = 10000, limit = 5 } = {}) {
-  const n = Number(limit);
-  const safeLimit = Number.isFinite(n) && n > 0 ? Math.floor(n) : 5;
-  try {
-    const body = buildHackerOneSearchQuery(query, safeLimit);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), Number(timeoutMs) > 0 ? Number(timeoutMs) : 10000);
-    let res;
-    try {
-      res = await fetchImpl(HACKERONE_GRAPHQL_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timer);
-    }
-    if (!res || typeof res !== 'object') {
-      return { ok: false, error: 'empty response', matches: [] };
-    }
-    const ok = typeof res.ok === 'boolean' ? res.ok : Number(res.status) >= 200 && Number(res.status) < 300;
-    if (!ok) {
-      return { ok: false, error: `HackerOne returned HTTP ${res.status ?? 'error'}`, matches: [] };
-    }
-    let payload;
-    try {
-      if (typeof res.json === 'function') payload = await res.json();
-      else if (typeof res.text === 'function') {
-        const parsed = parseJsonSafe(await res.text());
-        if (!parsed.ok) return { ok: false, error: 'invalid JSON response', matches: [] };
-        payload = parsed.value;
-      } else {
-        return { ok: false, error: 'unexpected response shape', matches: [] };
-      }
-    } catch (err) {
-      return { ok: false, error: `invalid JSON response: ${err?.message || String(err)}`, matches: [] };
-    }
-    return extractHackerOneMatches(payload, safeLimit);
-  } catch (err) {
-    const reason = err?.name === 'AbortError' ? `timed out after ${timeoutMs}ms` : (err?.message || String(err));
-    return { ok: false, error: reason || 'online check failed', matches: [] };
-  }
-}
-
 /** Thin wrapper over MergeVetClient#dedupeAdvisory. */
 export async function checkWithMergeVet(client, payload) {
   if (!client || typeof client.dedupeAdvisory !== 'function') {
@@ -422,13 +287,13 @@ export async function checkWithMergeVet(client, payload) {
 }
 
 /**
- * Best-effort online duplicate check backed by a Keenable client. Never throws:
+ * Best-effort online duplicate check backed by a web-search client. Never throws:
  * a missing client, empty query, rejected search or unexpected payload all
  * resolve to `{ ok: false, error, matches: [] }`.
  */
-export async function checkOnlineKeenable({ query = '', keenable, limit = 5, timeoutMs } = {}) {
-  if (!keenable || typeof keenable.search !== 'function') {
-    return { ok: false, error: 'Keenable is not configured', matches: [] };
+export async function checkOnlineSearch({ query = '', search, limit = 5, timeoutMs } = {}) {
+  if (!search || typeof search.search !== 'function') {
+    return { ok: false, error: 'web search is not configured', matches: [] };
   }
   const queryText = String(query ?? '');
   if (!queryText.trim()) {
@@ -439,7 +304,7 @@ export async function checkOnlineKeenable({ query = '', keenable, limit = 5, tim
   try {
     const options = { limit: safeLimit };
     if (timeoutMs !== undefined) options.timeoutMs = timeoutMs;
-    const payload = await keenable.search(queryText, options);
+    const payload = await search.search(queryText, options);
     const results = Array.isArray(payload?.results) ? payload.results : [];
     const matches = [];
     for (const item of results) {

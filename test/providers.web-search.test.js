@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  KeenableError,
+  WebSearchError,
   buildSearchRequest,
-  createKeenableClient,
+  createWebSearchClient,
   isConfigured,
-} from '../src/providers/keenable.js';
+} from '../src/providers/web-search.js';
 
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -14,19 +14,19 @@ function jsonResponse(body, status = 200) {
   });
 }
 
-test('keenable buildSearchRequest produces deterministic URL, auth header and body', () => {
-  const req = buildSearchRequest('kn-key', 'https://api.keenable.ai/', {
+test('search buildSearchRequest produces deterministic URL, auth header and body', () => {
+  const req = buildSearchRequest('kn-key', 'https://search.example.test/', {
     query: 'ssrf',
     max_results: 3,
   });
-  assert.equal(req.url, 'https://api.keenable.ai/v1/search');
+  assert.equal(req.url, 'https://search.example.test/v1/search');
   assert.equal(req.init.method, 'POST');
   assert.equal(req.init.headers['X-API-Key'], 'kn-key');
   assert.equal(req.init.headers['Content-Type'], 'application/json');
   assert.deepEqual(JSON.parse(req.init.body), { query: 'ssrf', max_results: 3 });
 });
 
-test('keenable search maps options and normalizes results', async () => {
+test('search search maps options and normalizes results', async () => {
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url, init });
@@ -45,7 +45,7 @@ test('keenable search maps options and normalizes results', async () => {
       ],
     });
   };
-  const client = createKeenableClient({ apiKey: 'kn-secret', fetchImpl });
+  const client = createWebSearchClient({ apiKey: 'kn-secret', fetchImpl , baseUrl: 'https://search.example.test'});
   const result = await client.search('ssrf', {
     limit: 5,
     site: 'example.com',
@@ -54,7 +54,7 @@ test('keenable search maps options and normalizes results', async () => {
   });
 
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, 'https://api.keenable.ai/v1/search');
+  assert.equal(calls[0].url, 'https://search.example.test/v1/search');
   assert.equal(calls[0].init.method, 'POST');
   assert.equal(calls[0].init.headers['X-API-Key'], 'kn-secret');
   assert.ok(calls[0].init.signal instanceof AbortSignal);
@@ -73,7 +73,7 @@ test('keenable search maps options and normalizes results', async () => {
   });
 });
 
-test('keenable search accepts defensive response shapes and maps freshness aliases', async () => {
+test('search search accepts defensive response shapes and maps freshness aliases', async () => {
   const shapes = [
     { data: { results: [{ title: 'T', url: 'https://t.test', snippet: 'S' }] } },
     { items: [{ title: 'T', url: 'https://t.test', snippet: 'S' }] },
@@ -82,9 +82,9 @@ test('keenable search accepts defensive response shapes and maps freshness alias
     { query: 'q', results: [] },
   ];
   for (const payload of shapes) {
-    const client = createKeenableClient({
+    const client = createWebSearchClient({
       apiKey: 'k',
-      baseUrl: 'https://api.keenable.ai/',
+      baseUrl: 'https://search.example.test/',
       fetchImpl: async () => jsonResponse(payload),
     });
     const result = await client.search('q');
@@ -97,8 +97,9 @@ test('keenable search accepts defensive response shapes and maps freshness alias
   }
 
   let seenBody;
-  const aliasClient = createKeenableClient({
+  const aliasClient = createWebSearchClient({
     apiKey: 'k',
+    baseUrl: 'https://search.example.test',
     fetchImpl: async (url, init) => {
       seenBody = JSON.parse(init.body);
       return jsonResponse({ query: 'q', results: [] });
@@ -118,22 +119,24 @@ test('keenable search accepts defensive response shapes and maps freshness alias
   });
 });
 
-test('keenable search handles empty object response and non-2xx errors', async () => {
-  const empty = createKeenableClient({
+test('search search handles empty object response and non-2xx errors', async () => {
+  const empty = createWebSearchClient({
     apiKey: 'k',
+    baseUrl: 'https://search.example.test',
     fetchImpl: async () => jsonResponse({}),
   });
   assert.deepEqual(await empty.search('q'), { query: 'q', results: [] });
 
-  const failing = createKeenableClient({
+  const failing = createWebSearchClient({
     apiKey: 'kn-super-secret',
+    baseUrl: 'https://search.example.test',
     fetchImpl: async () => jsonResponse({ error: 'Unauthorized', message: 'missing key' }, 401),
   });
   await assert.rejects(
     () => failing.search('q'),
     (err) => {
-      assert.ok(err instanceof KeenableError);
-      assert.equal(err.name, 'KeenableError');
+      assert.ok(err instanceof WebSearchError);
+      assert.equal(err.name, 'WebSearchError');
       assert.equal(err.status, 401);
       assert.deepEqual(err.body, { error: 'Unauthorized', message: 'missing key' });
       assert.match(err.message, /401/);
@@ -144,23 +147,25 @@ test('keenable search handles empty object response and non-2xx errors', async (
   );
 });
 
-test('keenable throws a clear error when KEENABLE_API_KEY is missing', async () => {
+test('search throws a clear error when AUDIT_SEARCH_API_KEY is missing', async () => {
   let called = false;
-  const client = createKeenableClient({
+  const client = createWebSearchClient({
     apiKey: '',
+    baseUrl: 'https://search.example.test',
     fetchImpl: async () => {
       called = true;
       return jsonResponse({});
     },
   });
-  await assert.rejects(() => client.search('q'), /KEENABLE_API_KEY is not set/);
-  await assert.rejects(() => client.createMonitor('q'), /KEENABLE_API_KEY is not set/);
+  await assert.rejects(() => client.search('q'), /AUDIT_SEARCH_API_KEY is not set/);
+  await assert.rejects(() => client.createMonitor('q'), /AUDIT_SEARCH_API_KEY is not set/);
   assert.equal(called, false);
-  assert.equal(isConfigured({ KEENABLE_API_KEY: 'x' }), true);
+  assert.equal(isConfigured({ AUDIT_SEARCH_API_KEY: 'x', AUDIT_SEARCH_API_URL: 'https://example.test' }), true);
+  assert.equal(isConfigured({ AUDIT_SEARCH_API_KEY: 'x' }), false);
   assert.equal(isConfigured({}), false);
 });
 
-test('keenable monitors create, list, check and trigger shapes follow v2 API', async () => {
+test('search monitors create, list, check and trigger shapes follow v2 API', async () => {
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url, init });
@@ -201,7 +206,7 @@ test('keenable monitors create, list, check and trigger shapes follow v2 API', a
     }
     return jsonResponse({ error: 'not found' }, 404);
   };
-  const client = createKeenableClient({ apiKey: 'kn-key', fetchImpl });
+  const client = createWebSearchClient({ apiKey: 'kn-key', fetchImpl , baseUrl: 'https://search.example.test'});
 
   const created = await client.createMonitor('breaches', {
     limit: 5,
@@ -210,7 +215,7 @@ test('keenable monitors create, list, check and trigger shapes follow v2 API', a
     minImportance: 'notable',
   });
   assert.equal(created.id, 'mon_1');
-  assert.equal(calls[0].url, 'https://api.keenable.ai/v2/monitors');
+  assert.equal(calls[0].url, 'https://search.example.test/v2/monitors');
   assert.equal(calls[0].init.headers['X-API-Key'], 'kn-key');
   assert.deepEqual(JSON.parse(calls[0].init.body), {
     search: { query: 'breaches' },
@@ -238,7 +243,7 @@ test('keenable monitors create, list, check and trigger shapes follow v2 API', a
   });
 
   const listed = await client.listMonitors({ status: 'active', limit: 10 });
-  assert.equal(calls[3].url, 'https://api.keenable.ai/v2/monitors?status=active&limit=10');
+  assert.equal(calls[3].url, 'https://search.example.test/v2/monitors?status=active&limit=10');
   assert.equal(calls[3].init.method, 'GET');
   assert.equal(calls[3].init.headers['X-API-Key'], 'kn-key');
   assert.equal(listed.monitors.length, 1);
@@ -247,7 +252,7 @@ test('keenable monitors create, list, check and trigger shapes follow v2 API', a
   assert.equal(listed.raw.next_cursor, 'cursor_2');
 
   const checked = await client.checkMonitor('mon_1', { limit: 5, order: 'desc' });
-  assert.equal(calls[4].url, 'https://api.keenable.ai/v2/monitors/mon_1/deliveries?limit=5&order=desc');
+  assert.equal(calls[4].url, 'https://search.example.test/v2/monitors/mon_1/deliveries?limit=5&order=desc');
   assert.equal(calls[4].init.method, 'GET');
   assert.deepEqual(checked, {
     monitorId: 'mon_1',
@@ -273,7 +278,7 @@ test('keenable monitors create, list, check and trigger shapes follow v2 API', a
 
   const triggered = await client.triggerMonitor('mon_1');
   assert.equal(triggered.id, 'mon_1');
-  assert.equal(calls[5].url, 'https://api.keenable.ai/v2/monitors/mon_1/trigger');
+  assert.equal(calls[5].url, 'https://search.example.test/v2/monitors/mon_1/trigger');
   assert.equal(calls[5].init.method, 'POST');
   assert.equal(calls[5].init.headers['X-API-Key'], 'kn-key');
 
@@ -290,10 +295,11 @@ test('keenable monitors create, list, check and trigger shapes follow v2 API', a
   });
 });
 
-test('keenable monitor ids are URL-encoded in deliveries and trigger paths', async () => {
+test('search monitor ids are URL-encoded in deliveries and trigger paths', async () => {
   const calls = [];
-  const client = createKeenableClient({
+  const client = createWebSearchClient({
     apiKey: 'kn-key',
+    baseUrl: 'https://search.example.test',
     fetchImpl: async (url, init) => {
       calls.push({ url, init });
       return jsonResponse({ data: [] });
@@ -303,19 +309,20 @@ test('keenable monitor ids are URL-encoded in deliveries and trigger paths', asy
   await client.checkMonitor(id);
   await client.triggerMonitor(id);
   const encoded = encodeURIComponent(id);
-  assert.equal(calls[0].url, `https://api.keenable.ai/v2/monitors/${encoded}/deliveries`);
-  assert.equal(calls[1].url, `https://api.keenable.ai/v2/monitors/${encoded}/trigger`);
+  assert.equal(calls[0].url, `https://search.example.test/v2/monitors/${encoded}/deliveries`);
+  assert.equal(calls[1].url, `https://search.example.test/v2/monitors/${encoded}/trigger`);
 });
 
-test('keenable monitor API errors are KeenableError', async () => {
-  const client = createKeenableClient({
+test('search monitor API errors are WebSearchError', async () => {
+  const client = createWebSearchClient({
     apiKey: 'k',
+    baseUrl: 'https://search.example.test',
     fetchImpl: async () => jsonResponse({ message: 'monitor not found' }, 404),
   });
   await assert.rejects(
     () => client.checkMonitor('mon_missing'),
     (err) => {
-      assert.ok(err instanceof KeenableError);
+      assert.ok(err instanceof WebSearchError);
       assert.equal(err.status, 404);
       assert.deepEqual(err.body, { message: 'monitor not found' });
       assert.match(err.message, /404/);

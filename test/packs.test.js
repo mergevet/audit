@@ -40,17 +40,13 @@ function sampleEntry(overrides = {}) {
 }
 
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'proof-packs-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'audit-packs-'));
 }
 
 test('loads the curated Java/.NET/Ruby pack with normalized entries', () => {
   const allEntries = loadPackEntries();
   const entries = allEntries.filter((entry) => entry.pack === 'java-dotnet-ruby.jsonl');
   assert.ok(entries.length >= 24, `expected >= 24 curated entries, got ${entries.length}`);
-  assert.ok(
-    allEntries.some((entry) => entry.pack === 'claude-bughunter.jsonl'),
-    'expected the Claude-BugHunter pack to load alongside the curated pack',
-  );
   assert.equal(DEFAULT_PACKS_DIR, path.resolve(DEFAULT_PACKS_DIR));
 
   const byLanguage = {};

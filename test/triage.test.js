@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { addSubmission, loadLedger } from '../src/ledger.js';
+import { addEntry, loadLedger } from '../src/ledger.js';
 import { renderReportFromDraft, validateDraft } from '../src/report.js';
 import {
   buildTriageMessages,
@@ -39,7 +39,7 @@ const FINDING = {
 };
 
 function tempLedger() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-triage-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-triage-'));
   return { dir, file: path.join(dir, 'ledger.json') };
 }
 
@@ -621,11 +621,11 @@ test('ledgerInputFromDraft coerces values and appends short triage metadata to n
   });
 });
 
-test('ledgerInputFromDraft works with addSubmission and a temporary ledger file', () => {
+test('ledgerInputFromDraft works with addEntry and a temporary ledger file', () => {
   const { dir, file } = tempLedger();
   try {
     const draft = draftFromFinding(FINDING, { program: 'acme', researcher: 'alice' });
-    const entry = addSubmission(
+    const entry = addEntry(
       ledgerInputFromDraft(draft, { report: 'reports/acme-f-001.md', notes: 'merged draft' }),
       { file },
     );
@@ -634,16 +634,16 @@ test('ledgerInputFromDraft works with addSubmission and a temporary ledger file'
     assert.equal(entry.asset, 'src/api/invoices.js:42');
     assert.equal(entry.severity, 'High');
     assert.equal(entry.status, 'draft');
-    assert.equal(entry.payout_usd, 0);
+    assert.equal(entry.amount_usd, 0);
     assert.equal(entry.report, 'reports/acme-f-001.md');
     assert.match(entry.notes, /merged draft/);
     assert.match(entry.notes, /pattern_ids: BUG-001, SEC-002/);
 
     const ledger = loadLedger(file);
     assert.equal(ledger.version, 1);
-    assert.equal(ledger.submissions.length, 1);
-    assert.equal(ledger.submissions[0].id, entry.id);
-    assert.equal(ledger.submissions[0].status, 'draft');
+    assert.equal(ledger.entries.length, 1);
+    assert.equal(ledger.entries[0].id, entry.id);
+    assert.equal(ledger.entries[0].status, 'draft');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

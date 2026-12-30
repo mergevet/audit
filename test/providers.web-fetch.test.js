@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  FirecrawlError,
+  WebFetchError,
   buildCrawlRequest,
   buildMapRequest,
   buildScrapeRequest,
   buildSearchRequest,
-  createFirecrawlClient,
+  createWebFetchClient,
   isConfigured,
-} from '../src/providers/firecrawl.js';
+} from '../src/providers/web-fetch.js';
 
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -17,14 +17,14 @@ function jsonResponse(body, status = 200) {
   });
 }
 
-test('firecrawl request builders produce deterministic URL, auth headers and JSON bodies', () => {
-  const scrape = buildScrapeRequest('fc-key', 'https://api.firecrawl.dev/', {
+test('fetch request builders produce deterministic URL, auth headers and JSON bodies', () => {
+  const scrape = buildScrapeRequest('fc-key', 'https://fetch.example.test/', {
     url: 'https://example.com',
     formats: ['markdown'],
     onlyMainContent: false,
     waitFor: 100,
   });
-  assert.equal(scrape.url, 'https://api.firecrawl.dev/v2/scrape');
+  assert.equal(scrape.url, 'https://fetch.example.test/v2/scrape');
   assert.equal(scrape.init.method, 'POST');
   assert.equal(scrape.init.headers.Authorization, 'Bearer fc-key');
   assert.equal(scrape.init.headers['Content-Type'], 'application/json');
@@ -36,43 +36,43 @@ test('firecrawl request builders produce deterministic URL, auth headers and JSO
     waitFor: 100,
   });
 
-  const map = buildMapRequest('fc-key', 'https://api.firecrawl.dev', {
+  const map = buildMapRequest('fc-key', 'https://fetch.example.test', {
     url: 'https://example.com',
     limit: 10,
     search: 'blog',
   });
-  assert.equal(map.url, 'https://api.firecrawl.dev/v2/map');
+  assert.equal(map.url, 'https://fetch.example.test/v2/map');
   assert.deepEqual(JSON.parse(map.init.body), {
     url: 'https://example.com',
     limit: 10,
     includeSubdomains: false,
     search: 'blog',
   });
-  const mapDefault = buildMapRequest('k', 'https://api.firecrawl.dev', { url: 'https://example.com' });
+  const mapDefault = buildMapRequest('k', 'https://fetch.example.test', { url: 'https://example.com' });
   assert.deepEqual(JSON.parse(mapDefault.init.body), {
     url: 'https://example.com',
     includeSubdomains: false,
   });
 
-  const crawl = buildCrawlRequest('fc-key', 'https://api.firecrawl.dev', {
+  const crawl = buildCrawlRequest('fc-key', 'https://fetch.example.test', {
     url: 'https://example.com',
     limit: 5,
     maxDepth: 2,
     scrapeOptions: { formats: ['markdown'] },
   });
-  assert.equal(crawl.url, 'https://api.firecrawl.dev/v2/crawl');
+  assert.equal(crawl.url, 'https://fetch.example.test/v2/crawl');
   assert.deepEqual(JSON.parse(crawl.init.body), {
     url: 'https://example.com',
     limit: 5,
     maxDiscoveryDepth: 2,
     scrapeOptions: { formats: ['markdown'] },
   });
-  const crawlDefault = buildCrawlRequest('k', 'https://api.firecrawl.dev', { url: 'https://example.com' });
+  const crawlDefault = buildCrawlRequest('k', 'https://fetch.example.test', { url: 'https://example.com' });
   assert.equal(JSON.parse(crawlDefault.init.body).limit, 20);
   assert.equal(JSON.parse(crawlDefault.init.body).maxDiscoveryDepth, undefined);
   assert.equal(JSON.parse(crawlDefault.init.body).maxDepth, undefined);
 
-  const crawlExplicit = buildCrawlRequest('k', 'https://api.firecrawl.dev', {
+  const crawlExplicit = buildCrawlRequest('k', 'https://fetch.example.test', {
     url: 'https://example.com',
     maxDepth: 1,
     maxDiscoveryDepth: 3,
@@ -80,14 +80,14 @@ test('firecrawl request builders produce deterministic URL, auth headers and JSO
   assert.equal(JSON.parse(crawlExplicit.init.body).maxDiscoveryDepth, 3);
   assert.equal(JSON.parse(crawlExplicit.init.body).maxDepth, undefined);
 
-  const search = buildSearchRequest('fc-key', 'https://api.firecrawl.dev', { query: 'ssrf example' });
-  assert.equal(search.url, 'https://api.firecrawl.dev/v2/search');
+  const search = buildSearchRequest('fc-key', 'https://fetch.example.test', { query: 'ssrf example' });
+  assert.equal(search.url, 'https://fetch.example.test/v2/search');
   assert.equal(search.init.method, 'POST');
   assert.equal(search.init.headers.Authorization, 'Bearer fc-key');
   assert.deepEqual(JSON.parse(search.init.body), { query: 'ssrf example', limit: 5 });
 });
 
-test('firecrawl scrape normalizes response and sends expected request', async () => {
+test('fetch scrape normalizes response and sends expected request', async () => {
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url, init });
@@ -106,7 +106,7 @@ test('firecrawl scrape normalizes response and sends expected request', async ()
       },
     });
   };
-  const client = createFirecrawlClient({ apiKey: 'fc-secret', fetchImpl });
+  const client = createWebFetchClient({ apiKey: 'fc-secret', fetchImpl , baseUrl: 'https://fetch.example.test'});
   const result = await client.scrape('https://example.com/input', {
     formats: ['markdown', 'links'],
     onlyMainContent: true,
@@ -115,7 +115,7 @@ test('firecrawl scrape normalizes response and sends expected request', async ()
   });
 
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, 'https://api.firecrawl.dev/v2/scrape');
+  assert.equal(calls[0].url, 'https://fetch.example.test/v2/scrape');
   assert.equal(calls[0].init.method, 'POST');
   assert.equal(calls[0].init.headers.Authorization, 'Bearer fc-secret');
   assert.ok(calls[0].init.signal instanceof AbortSignal);
@@ -135,12 +135,12 @@ test('firecrawl scrape normalizes response and sends expected request', async ()
   assert.equal(result.raw.success, true);
 });
 
-test('firecrawl scrape falls back to rawHtml and tolerates minimal data', async () => {
+test('fetch scrape falls back to rawHtml and tolerates minimal data', async () => {
   const fetchImpl = async () => jsonResponse({
     success: true,
     data: { rawHtml: '<p>fallback</p>', metadata: {} },
   });
-  const client = createFirecrawlClient({ apiKey: 'k', fetchImpl });
+  const client = createWebFetchClient({ apiKey: 'k', fetchImpl , baseUrl: 'https://fetch.example.test'});
   const result = await client.scrape('https://example.com/page');
   assert.equal(result.html, '<p>fallback</p>');
   assert.equal(result.markdown, '');
@@ -151,9 +151,10 @@ test('firecrawl scrape falls back to rawHtml and tolerates minimal data', async 
   assert.deepEqual(result.links, []);
 });
 
-test('firecrawl map accepts top-level object links or wrapped string links', async () => {
-  const first = createFirecrawlClient({
+test('fetch map accepts top-level object links or wrapped string links', async () => {
+  const first = createWebFetchClient({
     apiKey: 'k',
+    baseUrl: 'https://fetch.example.test',
     fetchImpl: async () => jsonResponse({
       success: true,
       links: [{ url: 'https://a.test/' }, { url: 'https://b.test/' }],
@@ -163,8 +164,9 @@ test('firecrawl map accepts top-level object links or wrapped string links', asy
     links: ['https://a.test/', 'https://b.test/'],
   });
 
-  const second = createFirecrawlClient({
+  const second = createWebFetchClient({
     apiKey: 'k',
+    baseUrl: 'https://fetch.example.test',
     fetchImpl: async () => jsonResponse({ data: { links: ['https://c.test/', 'https://d.test/'] } }),
   });
   assert.deepEqual(await second.map('https://example.com'), {
@@ -172,11 +174,11 @@ test('firecrawl map accepts top-level object links or wrapped string links', asy
   });
 });
 
-test('firecrawl search normalizes data.web and falls back to a data array', async () => {
+test('fetch search normalizes data.web and falls back to a data array', async () => {
   const calls = [];
-  const client = createFirecrawlClient({
+  const client = createWebFetchClient({
     apiKey: 'k',
-    baseUrl: 'https://firecrawl.test',
+    baseUrl: 'https://fetch.test',
     fetchImpl: async (url, init) => {
       calls.push({ url, init });
       return jsonResponse({
@@ -191,7 +193,7 @@ test('firecrawl search normalizes data.web and falls back to a data array', asyn
     },
   });
   const result = await client.search('query', { limit: 3, timeoutMs: 2000 });
-  assert.equal(calls[0].url, 'https://firecrawl.test/v2/search');
+  assert.equal(calls[0].url, 'https://fetch.test/v2/search');
   assert.deepEqual(JSON.parse(calls[0].init.body), { query: 'query', limit: 3 });
   assert.deepEqual(result, {
     results: [
@@ -200,8 +202,9 @@ test('firecrawl search normalizes data.web and falls back to a data array', asyn
     ],
   });
 
-  const fallback = createFirecrawlClient({
+  const fallback = createWebFetchClient({
     apiKey: 'k',
+    baseUrl: 'https://fetch.example.test',
     fetchImpl: async () => jsonResponse({
       data: [{ title: 'A', url: 'https://a.test', description: 'desc' }],
     }),
@@ -211,7 +214,7 @@ test('firecrawl search normalizes data.web and falls back to a data array', asyn
   });
 });
 
-test('firecrawl crawl polls until completed, follows next, and normalizes pages', async () => {
+test('fetch crawl polls until completed, follows next, and normalizes pages', async () => {
   const calls = [];
   const sleeps = [];
   const fetchImpl = async (url, init) => {
@@ -240,11 +243,12 @@ test('firecrawl crawl polls until completed, follows next, and normalizes pages'
         links: ['https://site.test/link'],
         metadata: { sourceURL: 'https://site.test/1', url: 'https://site.test/1-final', title: 'Page One', statusCode: 200 },
       }],
-      next: 'https://api.firecrawl.dev/v2/crawl/crawl_1?page=2',
+      next: 'https://fetch.example.test/v2/crawl/crawl_1?page=2',
     });
   };
-  const client = createFirecrawlClient({
+  const client = createWebFetchClient({
     apiKey: 'fc-secret',
+    baseUrl: 'https://fetch.example.test',
     fetchImpl,
     sleep: async (ms) => { sleeps.push(ms); },
   });
@@ -255,18 +259,18 @@ test('firecrawl crawl polls until completed, follows next, and normalizes pages'
     timeoutMs: 5000,
   });
 
-  assert.equal(calls[0].url, 'https://api.firecrawl.dev/v2/crawl');
+  assert.equal(calls[0].url, 'https://fetch.example.test/v2/crawl');
   assert.equal(calls[0].init.method, 'POST');
   assert.deepEqual(JSON.parse(calls[0].init.body), {
     url: 'https://site.test',
     limit: 10,
     maxDiscoveryDepth: 1,
   });
-  assert.equal(calls[1].url, 'https://api.firecrawl.dev/v2/crawl/crawl_1');
+  assert.equal(calls[1].url, 'https://fetch.example.test/v2/crawl/crawl_1');
   assert.equal(calls[1].init.method, 'GET');
   assert.equal(calls[1].init.headers.Authorization, 'Bearer fc-secret');
-  assert.equal(calls[2].url, 'https://api.firecrawl.dev/v2/crawl/crawl_1');
-  assert.equal(calls[3].url, 'https://api.firecrawl.dev/v2/crawl/crawl_1?page=2');
+  assert.equal(calls[2].url, 'https://fetch.example.test/v2/crawl/crawl_1');
+  assert.equal(calls[3].url, 'https://fetch.example.test/v2/crawl/crawl_1?page=2');
   assert.equal(sleeps.length, 1);
   assert.equal(sleeps[0], 0);
   assert.deepEqual(result, {
@@ -291,7 +295,7 @@ test('firecrawl crawl polls until completed, follows next, and normalizes pages'
   });
 });
 
-test('firecrawl crawl resolves relative next URL against path-prefixed base URL', async () => {
+test('fetch crawl resolves relative next URL against path-prefixed base URL', async () => {
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url, init });
@@ -309,22 +313,22 @@ test('firecrawl crawl resolves relative next URL against path-prefixed base URL'
       next: '?page=2',
     });
   };
-  const client = createFirecrawlClient({
+  const client = createWebFetchClient({
     apiKey: 'fc-secret',
-    baseUrl: 'https://proxy.test/firecrawl',
+    baseUrl: 'https://proxy.test/fetch',
     fetchImpl,
     sleep: async () => {},
   });
   const result = await client.crawl('https://site.test', { pollIntervalMs: 0, timeoutMs: 5000 });
   assert.deepEqual(calls.map((call) => call.url), [
-    'https://proxy.test/firecrawl/v2/crawl',
-    'https://proxy.test/firecrawl/v2/crawl/crawl_1',
-    'https://proxy.test/firecrawl/v2/crawl/crawl_1?page=2',
+    'https://proxy.test/fetch/v2/crawl',
+    'https://proxy.test/fetch/v2/crawl/crawl_1',
+    'https://proxy.test/fetch/v2/crawl/crawl_1?page=2',
   ]);
   assert.deepEqual(result.pages.map((page) => page.url), ['https://site.test/1', 'https://site.test/2']);
 });
 
-test('firecrawl crawl rejects cross-origin next URL before sending API key', async () => {
+test('fetch crawl rejects cross-origin next URL before sending API key', async () => {
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url, init });
@@ -335,25 +339,25 @@ test('firecrawl crawl rejects cross-origin next URL before sending API key', asy
       next: 'https://evil.test/v2/crawl/crawl_1?page=2',
     });
   };
-  const client = createFirecrawlClient({
+  const client = createWebFetchClient({
     apiKey: 'fc-secret',
-    baseUrl: 'https://api.firecrawl.dev',
+    baseUrl: 'https://fetch.example.test',
     fetchImpl,
     sleep: async () => {},
   });
   await assert.rejects(
     () => client.crawl('https://site.test', { pollIntervalMs: 0, timeoutMs: 5000 }),
     (err) => {
-      assert.ok(err instanceof FirecrawlError);
+      assert.ok(err instanceof WebFetchError);
       assert.match(err.message, /cross-origin/i);
       return true;
     },
   );
   assert.equal(calls.length, 2);
-  assert.ok(calls.every((call) => new URL(call.url).origin === 'https://api.firecrawl.dev'));
+  assert.ok(calls.every((call) => new URL(call.url).origin === 'https://fetch.example.test'));
 });
 
-test('firecrawl crawl rejects same-origin next URL outside base path', async () => {
+test('fetch crawl rejects same-origin next URL outside base path', async () => {
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url, init });
@@ -364,16 +368,16 @@ test('firecrawl crawl rejects same-origin next URL outside base path', async () 
       next: 'https://proxy.test/other?page=2',
     });
   };
-  const client = createFirecrawlClient({
+  const client = createWebFetchClient({
     apiKey: 'fc-secret',
-    baseUrl: 'https://proxy.test/firecrawl',
+    baseUrl: 'https://proxy.test/fetch',
     fetchImpl,
     sleep: async () => {},
   });
   await assert.rejects(
     () => client.crawl('https://site.test', { pollIntervalMs: 0, timeoutMs: 5000 }),
     (err) => {
-      assert.ok(err instanceof FirecrawlError);
+      assert.ok(err instanceof WebFetchError);
       assert.match(err.message, /outside-base-path|cross-origin/i);
       return true;
     },
@@ -381,7 +385,7 @@ test('firecrawl crawl rejects same-origin next URL outside base path', async () 
   assert.equal(calls.length, 2);
 });
 
-test('firecrawl crawl bounds pagination requests by remaining crawl deadline', async () => {
+test('fetch crawl bounds pagination requests by remaining crawl deadline', async () => {
   const calls = [];
   let nextSignal = null;
   const fetchImpl = async (url, init) => {
@@ -403,9 +407,9 @@ test('firecrawl crawl bounds pagination requests by remaining crawl deadline', a
     }
     return jsonResponse({ status: 'completed', data: [], next: '?page=2' });
   };
-  const client = createFirecrawlClient({
+  const client = createWebFetchClient({
     apiKey: 'fc-secret',
-    baseUrl: 'https://proxy.test/firecrawl',
+    baseUrl: 'https://proxy.test/fetch',
     fetchImpl,
     sleep: async () => {},
   });
@@ -417,9 +421,10 @@ test('firecrawl crawl bounds pagination requests by remaining crawl deadline', a
   assert.ok(nextSignal, 'pagination request should receive the crawl deadline signal');
 });
 
-test('firecrawl crawl throws on failed status and on timeout', async () => {
-  const failed = createFirecrawlClient({
+test('fetch crawl throws on failed status and on timeout', async () => {
+  const failed = createWebFetchClient({
     apiKey: 'k',
+    baseUrl: 'https://fetch.example.test',
     fetchImpl: async (url, init) => {
       if (init.method === 'POST') return jsonResponse({ success: true, id: 'job_fail' });
       return jsonResponse({ status: 'failed', error: 'robots blocked', data: [] });
@@ -429,15 +434,16 @@ test('firecrawl crawl throws on failed status and on timeout', async () => {
   await assert.rejects(
     () => failed.crawl('https://fail.test', { pollIntervalMs: 0, timeoutMs: 2000 }),
     (err) => {
-      assert.ok(err instanceof FirecrawlError);
+      assert.ok(err instanceof WebFetchError);
       assert.match(err.message, /failed/);
       assert.match(err.message, /robots blocked/);
       return true;
     },
   );
 
-  const timedOut = createFirecrawlClient({
+  const timedOut = createWebFetchClient({
     apiKey: 'k',
+    baseUrl: 'https://fetch.example.test',
     fetchImpl: async () => jsonResponse({ success: true, id: 'job_timeout' }),
     sleep: async () => {},
   });
@@ -447,14 +453,14 @@ test('firecrawl crawl throws on failed status and on timeout', async () => {
   );
 });
 
-test('firecrawl non-2xx responses throw FirecrawlError with status/body and no key leakage', async () => {
+test('fetch non-2xx responses throw WebFetchError with status/body and no key leakage', async () => {
   const fetchImpl = async () => jsonResponse({ success: false, error: 'Unauthorized' }, 401);
-  const client = createFirecrawlClient({ apiKey: 'fc-super-secret', fetchImpl });
+  const client = createWebFetchClient({ apiKey: 'fc-super-secret', fetchImpl , baseUrl: 'https://fetch.example.test'});
   await assert.rejects(
     () => client.scrape('https://example.com'),
     (err) => {
-      assert.ok(err instanceof FirecrawlError);
-      assert.equal(err.name, 'FirecrawlError');
+      assert.ok(err instanceof WebFetchError);
+      assert.equal(err.name, 'WebFetchError');
       assert.equal(err.status, 401);
       assert.deepEqual(err.body, { success: false, error: 'Unauthorized' });
       assert.match(err.message, /401/);
@@ -465,18 +471,19 @@ test('firecrawl non-2xx responses throw FirecrawlError with status/body and no k
   );
 });
 
-test('firecrawl methods throw a clear error when FIRECRAWL_API_KEY is missing', async () => {
+test('fetch methods throw a clear error when AUDIT_FETCH_API_KEY is missing', async () => {
   let called = false;
   const fetchImpl = async () => {
     called = true;
     return jsonResponse({});
   };
-  const client = createFirecrawlClient({ apiKey: '', fetchImpl });
-  await assert.rejects(() => client.scrape('https://example.com'), /FIRECRAWL_API_KEY is not set/);
-  await assert.rejects(() => client.map('https://example.com'), /FIRECRAWL_API_KEY is not set/);
-  await assert.rejects(() => client.search('q'), /FIRECRAWL_API_KEY is not set/);
-  await assert.rejects(() => client.crawl('https://example.com'), /FIRECRAWL_API_KEY is not set/);
+  const client = createWebFetchClient({ apiKey: '', fetchImpl , baseUrl: 'https://fetch.example.test'});
+  await assert.rejects(() => client.scrape('https://example.com'), /AUDIT_FETCH_API_KEY is not set/);
+  await assert.rejects(() => client.map('https://example.com'), /AUDIT_FETCH_API_KEY is not set/);
+  await assert.rejects(() => client.search('q'), /AUDIT_FETCH_API_KEY is not set/);
+  await assert.rejects(() => client.crawl('https://example.com'), /AUDIT_FETCH_API_KEY is not set/);
   assert.equal(called, false);
-  assert.equal(isConfigured({ FIRECRAWL_API_KEY: 'x' }), true);
+  assert.equal(isConfigured({ AUDIT_FETCH_API_KEY: 'x', AUDIT_FETCH_API_URL: 'https://example.test' }), true);
+  assert.equal(isConfigured({ AUDIT_FETCH_API_KEY: 'x' }), false);
   assert.equal(isConfigured({}), false);
 });

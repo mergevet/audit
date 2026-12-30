@@ -66,23 +66,23 @@ test('shouldFallback dedupes endpoints and honours threshold overrides', () => {
   assert.equal(shouldFallback(THICK_STATIC, { minPages: 2, minEndpoints: 1 }), false);
 });
 
-test('crawlAuto returns static result and skips firecrawl when static crawl is thick', async () => {
-  let firecrawlCalls = 0;
+test('crawlAuto returns static result and skips fetch when static crawl is thick', async () => {
+  let fetchCalls = 0;
   const staticCalls = [];
   const crawlStatic = async (url, opts) => {
     staticCalls.push({ url, opts });
     return { ...THICK_STATIC };
   };
-  const firecrawl = {
+  const fetch = {
     async crawl() {
-      firecrawlCalls += 1;
+      fetchCalls += 1;
       return { pages: [] };
     },
   };
 
-  const result = await crawlAuto('https://acme.test/', { crawlStatic, firecrawl });
+  const result = await crawlAuto('https://acme.test/', { crawlStatic, webFetch: fetch });
 
-  assert.equal(firecrawlCalls, 0);
+  assert.equal(fetchCalls, 0);
   assert.equal(staticCalls.length, 1);
   assert.equal(staticCalls[0].url, 'https://acme.test/');
   assert.equal(staticCalls[0].opts.maxPages, 50);
@@ -93,12 +93,12 @@ test('crawlAuto returns static result and skips firecrawl when static crawl is t
   assert.deepEqual(result.pages, THICK_STATIC.pages);
 });
 
-test('crawlAuto falls back to firecrawl and filters pages/links/endpoints by program scope', async () => {
+test('crawlAuto falls back to fetch and filters pages/links/endpoints by program scope', async () => {
   const program = { scope: { in: ['*.acme.test'] } };
-  const firecrawlCalls = [];
-  const firecrawl = {
+  const fetchCalls = [];
+  const fetch = {
     async crawl(url, opts) {
-      firecrawlCalls.push({ url, opts });
+      fetchCalls.push({ url, opts });
       return {
         pages: [
           {
@@ -132,14 +132,14 @@ test('crawlAuto falls back to firecrawl and filters pages/links/endpoints by pro
 
   const result = await crawlAuto('https://acme.test/', {
     crawlStatic,
-    firecrawl,
+    webFetch: fetch,
     program,
     maxPages: 10,
     maxDepth: 1,
   });
 
-  assert.deepEqual(firecrawlCalls, [{ url: 'https://acme.test/', opts: { limit: 10, maxDepth: 1 } }]);
-  assert.equal(result.provider, 'firecrawl');
+  assert.deepEqual(fetchCalls, [{ url: 'https://acme.test/', opts: { limit: 10, maxDepth: 1 } }]);
+  assert.equal(result.provider, 'fetch');
   assert.equal(result.fallback, true);
   assert.equal(result.startUrl, 'https://acme.test/');
   assert.deepEqual(result.pages.map((p) => p.url), ['https://acme.test/', 'https://sub.acme.test/page']);
@@ -163,8 +163,8 @@ test('crawlAuto falls back to firecrawl and filters pages/links/endpoints by pro
   assert.deepEqual(result.forms, []);
 });
 
-test('crawlAuto without program keeps all firecrawl pages, links, scripts and forms', async () => {
-  const firecrawl = {
+test('crawlAuto without program keeps all fetch pages, links, scripts and forms', async () => {
+  const fetch = {
     async crawl() {
       return {
         pages: [
@@ -178,9 +178,9 @@ test('crawlAuto without program keeps all firecrawl pages, links, scripts and fo
   };
   const result = await crawlAuto('https://a.test/', {
     crawlStatic: async () => ({ ...EMPTY_STATIC, startUrl: 'https://a.test/' }),
-    firecrawl,
+    webFetch: fetch,
   });
-  assert.equal(result.provider, 'firecrawl');
+  assert.equal(result.provider, 'fetch');
   assert.equal(result.fallback, true);
   assert.deepEqual(result.pages.map((p) => p.url), ['https://a.test/', 'https://b.test/x']);
   assert.deepEqual(result.links, ['https://b.test/x']);
@@ -189,44 +189,44 @@ test('crawlAuto without program keeps all firecrawl pages, links, scripts and fo
   assert.deepEqual(result.forms, [{ action: 'https://a.test/login' }]);
 });
 
-test('crawlAuto fails open to static result when firecrawl throws', async () => {
+test('crawlAuto fails open to static result when fetch throws', async () => {
   const staticResult = { ...EMPTY_STATIC, links: ['https://acme.test/a'] };
   const result = await crawlAuto('https://acme.test/', {
     crawlStatic: async () => staticResult,
-    firecrawl: {
+    webFetch: {
       async crawl() {
-        throw new Error('firecrawl down');
+        throw new Error('fetch down');
       },
     },
   });
   assert.equal(result.provider, 'static');
   assert.equal(result.fallback, false);
-  assert.equal(result.firecrawlError, 'firecrawl down');
+  assert.equal(result.fetchError, 'fetch down');
   assert.deepEqual(result.links, ['https://acme.test/a']);
   assert.deepEqual(result.pages, []);
 });
 
-test('crawlAuto returns static result when firecrawl is not configured', async () => {
+test('crawlAuto returns static result when fetch is not configured', async () => {
   const result = await crawlAuto('https://acme.test/', {
     crawlStatic: async () => ({ ...EMPTY_STATIC }),
   });
   assert.equal(result.provider, 'static');
   assert.equal(result.fallback, false);
-  assert.equal('firecrawlError' in result, false);
+  assert.equal('fetchError' in result, false);
 
   const noCrawl = await crawlAuto('https://acme.test/', {
     crawlStatic: async () => ({ ...EMPTY_STATIC }),
-    firecrawl: {},
+    webFetch: {},
   });
   assert.equal(noCrawl.provider, 'static');
   assert.equal(noCrawl.fallback, false);
 });
 
-test('crawlAuto returns static result when firecrawl returns no usable pages', async () => {
+test('crawlAuto returns static result when fetch returns no usable pages', async () => {
   let called = 0;
   const result = await crawlAuto('https://acme.test/', {
     crawlStatic: async () => ({ ...EMPTY_STATIC }),
-    firecrawl: {
+    webFetch: {
       async crawl() {
         called += 1;
         return { pages: [] };
@@ -236,11 +236,11 @@ test('crawlAuto returns static result when firecrawl returns no usable pages', a
   assert.equal(called, 1);
   assert.equal(result.provider, 'static');
   assert.equal(result.fallback, false);
-  assert.equal('firecrawlError' in result, false);
+  assert.equal('fetchError' in result, false);
 
   const outOfScopeOnly = await crawlAuto('https://acme.test/', {
     crawlStatic: async () => ({ ...EMPTY_STATIC }),
-    firecrawl: {
+    webFetch: {
       async crawl() {
         return { pages: [{ url: 'https://evil.test/', links: [] }] };
       },
@@ -275,19 +275,19 @@ test('crawlAuto respects custom minPages and minEndpoints thresholds', async () 
     forms: [],
     endpoints: ['/'],
   };
-  let firecrawlCalled = false;
+  let fetchCalled = false;
   const result = await crawlAuto('https://acme.test/', {
     crawlStatic: async () => onePage,
-    firecrawl: {
+    webFetch: {
       async crawl() {
-        firecrawlCalled = true;
+        fetchCalled = true;
         return { pages: [] };
       },
     },
     minPages: 1,
     minEndpoints: 1,
   });
-  assert.equal(firecrawlCalled, false);
+  assert.equal(fetchCalled, false);
   assert.equal(result.provider, 'static');
   assert.equal(result.fallback, false);
 });

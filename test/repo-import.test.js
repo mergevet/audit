@@ -21,7 +21,7 @@ function git(args, cwd) {
 }
 
 function makeLocalRepo() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-repo-import-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-repo-import-'));
   const repoDir = path.join(root, 'sample-repo');
   fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
   fs.writeFileSync(path.join(repoDir, 'README.md'), '# Sample\n');
@@ -99,7 +99,7 @@ test('parseRepoUrl supports GitHub URL variants and local directories', () => {
   });
   assert.equal('refType' in ssh, false);
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-parse-local-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-parse-local-'));
   try {
     const local = parseRepoUrl(dir);
     assert.equal(local.kind, 'local');
@@ -119,7 +119,7 @@ test('parseRepoUrl supports GitHub URL variants and local directories', () => {
   assert.throws(() => parseRepoUrl('https://github.com/acme/app/tree/'), /missing ref/);
   assert.throws(() => parseRepoUrl('https://github.com/acme/app/issues/1'), /unsupported GitHub URL path/);
   assert.throws(
-    () => importRepo(path.join(os.tmpdir(), 'proof-does-not-exist-xyz')),
+    () => importRepo(path.join(os.tmpdir(), 'audit-does-not-exist-xyz')),
     /not found/,
   );
   assert.throws(() => parseRepoUrl(''), /required/);
@@ -154,7 +154,7 @@ test('importRepo imports a local directory read-only', { skip: !GIT_AVAILABLE },
 });
 
 test('importRepo collects files from a local non-git directory too', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-local-plain-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-local-plain-'));
   try {
     fs.writeFileSync(path.join(dir, 'notes.txt'), 'hello\n');
     const result = importRepo(dir, { maxFiles: 10 });
@@ -166,7 +166,7 @@ test('importRepo collects files from a local non-git directory too', () => {
 });
 
 test('importRepo applies excludeDirs to local and cloned repositories', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-exclude-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-exclude-'));
   try {
     fs.mkdirSync(path.join(dir, 'src'));
     fs.mkdirSync(path.join(dir, 'docs'));
@@ -224,7 +224,7 @@ test('importRepo clones github repos via runner, resets token origin and cleans 
 });
 
 test('importRepo clones into dest, keeps it, and rejects a non-empty dest', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-dest-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-dest-'));
   try {
     const dest = path.join(root, 'cloned', 'repo');
     const calls = [];
@@ -252,7 +252,7 @@ test('importRepo clones into dest, keeps it, and rejects a non-empty dest', () =
 });
 
 test('importRepo keepClone retains the temp clone', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-keep-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-keep-'));
   let cloneDir;
   try {
     const result = importRepo('https://github.com/acme/app', {
@@ -266,11 +266,11 @@ test('importRepo keepClone retains the temp clone', () => {
     assert.ok(cloneDir.startsWith(os.tmpdir()));
     const cloneParent = path.dirname(cloneDir);
     assert.notEqual(path.resolve(cloneParent), path.resolve(os.tmpdir()));
-    assert.match(path.basename(cloneParent), /^proof-repo-/);
+    assert.match(path.basename(cloneParent), /^audit-repo-/);
   } finally {
     if (cloneDir) {
       const cloneParent = path.dirname(cloneDir);
-      if (path.basename(cloneParent).startsWith('proof-repo-')) {
+      if (path.basename(cloneParent).startsWith('audit-repo-')) {
         fs.rmSync(cloneParent, { recursive: true, force: true });
       }
     }
@@ -373,7 +373,7 @@ test('importRepo reports short commit SHA resolution failures', () => {
 });
 
 test('importRepo cleans up partial clone inside a pre-existing empty dest', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-dest-cleanup-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-dest-cleanup-'));
   try {
     const dest = path.join(root, 'empty-dest');
     fs.mkdirSync(dest);

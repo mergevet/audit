@@ -8,19 +8,21 @@ export class LlmError extends Error {
 }
 
 /**
- * OpenAI-compatible LLM config (0G router by default).
- * Accepts LLM_* vars first, then MergeVet's VERIFORGE_AI_MODEL_* names.
+ * OpenAI-compatible LLM config, supplied entirely by the user.
+ * Set AUDIT_LLM_BASE_URL, AUDIT_LLM_MODEL and AUDIT_LLM_API_KEY; there is
+ * no bundled endpoint or model.
  */
 export function resolveLlmConfig(env = process.env) {
   return {
-    baseUrl: env.LLM_BASE_URL || env.VERIFORGE_AI_MODEL_BASE_URL || 'https://router-api.0g.ai/v1',
-    model: env.LLM_MODEL || env.VERIFORGE_AI_MODEL_NAME || 'deepseek-v4.1-flash-1214-abliterated',
-    apiKey: env.LLM_API_KEY || env.VERIFORGE_AI_MODEL_API_KEY || '',
+    baseUrl: env.AUDIT_LLM_BASE_URL || '',
+    model: env.AUDIT_LLM_MODEL || '',
+    apiKey: env.AUDIT_LLM_API_KEY || '',
   };
 }
 
 export function isLlmConfigured(env = process.env) {
-  return Boolean(resolveLlmConfig(env).apiKey);
+  const config = resolveLlmConfig(env);
+  return Boolean(config.baseUrl && config.model && config.apiKey);
 }
 
 function isLoopbackHost(hostname) {
@@ -39,7 +41,7 @@ export function buildChatRequest({ baseUrl, apiKey, model }, messages = [], { te
     }
     if (parsed && parsed.protocol === 'http:' && !isLoopbackHost(parsed.hostname)) {
       throw new LlmError(
-        `LLM baseUrl uses cleartext http for non-loopback host ${parsed.hostname}; use https to avoid sending LLM_API_KEY in cleartext`,
+        `LLM baseUrl uses cleartext http for non-loopback host ${parsed.hostname}; use https to avoid sending the API key in cleartext`,
       );
     }
   }
@@ -49,7 +51,7 @@ export function buildChatRequest({ baseUrl, apiKey, model }, messages = [], { te
     content: String(m.content ?? ''),
   }));
   const body = {
-    model: model || 'deepseek-v4.1-flash-1214-abliterated',
+    model: model || '',
     messages: normalized,
     temperature,
     max_tokens: maxTokens,
@@ -86,7 +88,9 @@ export function createLlmClient(options = {}) {
   const defaultTimeoutMs = options.timeoutMs ?? 120000;
 
   async function chat(messages, { temperature = 0.2, maxTokens = 2048, timeoutMs = defaultTimeoutMs } = {}) {
-    if (!config.apiKey) throw new LlmError('LLM_API_KEY is not set');
+    if (!config.baseUrl || !config.model || !config.apiKey) {
+      throw new LlmError('LLM is not configured: set AUDIT_LLM_BASE_URL, AUDIT_LLM_MODEL and AUDIT_LLM_API_KEY');
+    }
     const { url, init } = buildChatRequest(config, messages, { temperature, maxTokens });
     let res;
     try {

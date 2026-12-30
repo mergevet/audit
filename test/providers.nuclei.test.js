@@ -416,7 +416,7 @@ test('isInstalled probes -version and honours bin option, env and failures', () 
     return { status: 0, stdout: 'Nuclei Engine Version: 3.0.0\n', stderr: '' };
   };
 
-  withEnv('NUCLEI_BIN', undefined, () => {
+  withEnv('AUDIT_NUCLEI_BIN', undefined, () => {
     assert.equal(isInstalled({ runner }), true);
     assert.equal(calls[0].bin, 'nuclei');
     assert.deepEqual(calls[0].args, ['-version']);
@@ -426,7 +426,7 @@ test('isInstalled probes -version and honours bin option, env and failures', () 
   assert.equal(isInstalled({ bin: '/opt/nuclei', runner }), true);
   assert.equal(calls[1].bin, '/opt/nuclei');
 
-  withEnv('NUCLEI_BIN', '/custom/nuclei', () => {
+  withEnv('AUDIT_NUCLEI_BIN', '/custom/nuclei', () => {
     assert.equal(isInstalled({ runner }), true);
     assert.equal(calls[2].bin, '/custom/nuclei');
   });
@@ -658,7 +658,7 @@ test('scanWithNuclei surfaces ENOENT, spawn errors and timeouts as NucleiError',
   );
 });
 
-test('scanWithNuclei resolves bin from options or NUCLEI_BIN env', () => {
+test('scanWithNuclei resolves bin from options or AUDIT_NUCLEI_BIN env', () => {
   let capture = null;
   const runner = (bin, args, options) => {
     capture = { bin, args, options };
@@ -671,7 +671,7 @@ test('scanWithNuclei resolves bin from options or NUCLEI_BIN env', () => {
   assert.deepEqual(explicit.findings, []);
   assert.deepEqual(explicit.errors, []);
 
-  withEnv('NUCLEI_BIN', '/env/nuclei', () => {
+  withEnv('AUDIT_NUCLEI_BIN', '/env/nuclei', () => {
     const fromEnv = scanWithNuclei({ targets: ['https://app.example.com'], runner });
     assert.equal(fromEnv.command, '/env/nuclei');
     assert.equal(capture.bin, '/env/nuclei');

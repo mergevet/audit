@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
-  REPORT_PLATFORMS,
-  renderPlatformReport,
+  REPORT_FORMATS,
+  renderFormattedReport,
   renderReportFromDraft,
   skeletonDraft,
-  templateForPlatform,
+  templateForFormat,
   validateDraft,
 } from '../src/report.js';
 
@@ -32,15 +32,15 @@ const DRAFT = {
   pattern_ids: ['BUG-001', 'SEC-002'],
 };
 
-test('REPORT_PLATFORMS and templateForPlatform resolve bundled templates', () => {
-  assert.deepEqual(REPORT_PLATFORMS, ['markdown', 'hackerone', 'bugcrowd']);
-  for (const platform of REPORT_PLATFORMS) {
-    const templatePath = templateForPlatform(platform);
-    assert.ok(fs.existsSync(templatePath), `${platform} template missing`);
-    assert.match(templatePath, new RegExp(`report(-${platform})?\\.md$`));
+test('REPORT_FORMATS and templateForFormat resolve bundled templates', () => {
+  assert.deepEqual(REPORT_FORMATS, ['markdown', 'export']);
+  for (const format of REPORT_FORMATS) {
+    const templatePath = templateForFormat(format);
+    assert.ok(fs.existsSync(templatePath), `${format} template missing`);
   }
-  assert.match(templateForPlatform('HackerOne'), /report-hackerone\.md$/);
-  assert.throws(() => templateForPlatform('unknown'), /unsupported report platform/);
+  assert.match(templateForFormat('export'), /report-export\.md$/);
+  assert.match(templateForFormat('markdown'), /report\.md$/);
+  assert.throws(() => templateForFormat('unknown'), /unsupported report format/);
 });
 
 test('renderReportFromDraft computes cvss from cvss_vector and derives missing severity', () => {
@@ -49,8 +49,8 @@ test('renderReportFromDraft computes cvss from cvss_vector and derives missing s
   assert.match(markdown, /\| \*\*CVSS\*\* \| 8\.8 \(High\) \|/);
   assert.match(markdown, /\| \*\*Severity\*\* \| High \|/);
   assert.ok(!markdown.includes('{{'));
-  const platform = renderPlatformReport(draft, 'hackerone');
-  assert.ok(platform.includes('AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H'));
+  const exported = renderFormattedReport(draft, 'export');
+  assert.ok(exported.includes('AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H'));
 });
 
 test('renderReportFromDraft keeps explicit cvss and severity values', () => {
@@ -63,10 +63,10 @@ test('renderReportFromDraft keeps explicit cvss and severity values', () => {
   assert.match(markdown, /\| \*\*Severity\*\* \| Critical \|/);
 });
 
-test('renderPlatformReport renders hackerone and bugcrowd templates with all variables filled', () => {
-  for (const platform of ['hackerone', 'bugcrowd']) {
-    const markdown = renderPlatformReport(DRAFT, platform);
-    assert.ok(!markdown.includes('{{'), `${platform} left placeholders`);
+test('renderFormattedReport renders markdown and export templates with all variables filled', () => {
+  for (const format of ['markdown', 'export']) {
+    const markdown = renderFormattedReport(DRAFT, format);
+    assert.ok(!markdown.includes('{{'), `${format} left placeholders`);
     assert.ok(markdown.includes('IDOR in invoice API'));
     assert.ok(markdown.includes('acme'));
     assert.ok(markdown.includes('api.acme.test'));
@@ -79,9 +79,9 @@ test('renderPlatformReport renders hackerone and bugcrowd templates with all var
     assert.ok(markdown.includes('Cross-tenant data disclosure'));
     assert.ok(markdown.includes('Check invoice owner against session tenant.'));
   }
-  const custom = renderPlatformReport(DRAFT, 'bugcrowd', { templatePath: templateForPlatform('hackerone') });
-  assert.match(custom, /## Steps to Reproduce/);
-  assert.throws(() => renderPlatformReport(DRAFT, 'bogus'), /unsupported report platform/);
+  const custom = renderFormattedReport(DRAFT, 'export', { templatePath: templateForFormat('markdown') });
+  assert.match(custom, /## Steps to reproduce/);
+  assert.throws(() => renderFormattedReport(DRAFT, 'bogus'), /unsupported report format/);
 });
 
 test('skeletonDraft includes cvss_vector and cwe', () => {

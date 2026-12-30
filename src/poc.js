@@ -1,9 +1,9 @@
 /**
- * E2B PoC runner with program-scoped egress allowlisting.
+ * sandbox PoC runner with program-scoped egress allowlisting.
  *
- * The helpers here translate a payout program's in-scope entries (which may use
- * wildcards, URLs, ports, CIDRs, etc.) into E2B `network.allowOut` entries,
- * run a PoC through an E2B client and attach the effective egress policy to the
+ * The helpers here translate a program's in-scope entries (which may use
+ * wildcards, URLs, ports, CIDRs, etc.) into sandbox `network.allowOut` entries,
+ * run a PoC through a sandbox client and attach the effective egress policy to the
  * result so callers can record exactly what network access the sandbox had.
  *
  * Zero runtime dependencies.
@@ -56,8 +56,8 @@ function sortUniqueHosts(hosts) {
 }
 
 /**
- * Convert a program's in-scope entries into E2B egress allowlist entries:
- * sorted, unique, lowercase hosts. Wildcards (`*.example.com`) stay in E2B's
+ * Convert a program's in-scope entries into sandbox egress allowlist entries:
+ * sorted, unique, lowercase hosts. Wildcards (`*.example.com`) stay in sandbox's
  * wildcard form (`*.example.com`); bare `*` and entries with a scheme, path,
  * port or CIDR are skipped.
  */
@@ -71,8 +71,8 @@ export function domainsFromProgram(program) {
 }
 
 /**
- * Infer an E2B runCode language from a file path. Returns null for extensions
- * that E2B cannot run directly (callers may default to python).
+ * Infer a sandbox runCode language from a file path. Returns null for extensions
+ * that sandbox cannot run directly (callers may default to python).
  */
 export function languageFromPath(file) {
   if (typeof file !== 'string') return null;
@@ -96,12 +96,12 @@ export function languageFromPath(file) {
 }
 
 /**
- * Run a PoC in E2B with an egress allowlist derived from the program scope and
- * any explicit `allowedDomains`. Returns the E2B result plus
+ * Run a PoC in sandbox with an egress allowlist derived from the program scope and
+ * any explicit `allowedDomains`. Returns the sandbox result plus
  * `egress: { allowInternet, allowedDomains }`.
  */
 export async function runPoc({
-  e2b,
+  sandbox,
   code,
   language = 'python',
   program,
@@ -111,8 +111,8 @@ export async function runPoc({
   templateId,
   envVars,
 } = {}) {
-  if (!e2b || typeof e2b.runPoC !== 'function') {
-    throw new Error('runPoc requires an e2b client with a runPoC() function');
+  if (!sandbox || typeof sandbox.runPoC !== 'function') {
+    throw new Error('runPoc requires a sandbox client with a runPoC() function');
   }
 
   const extraDomains = [];
@@ -149,11 +149,11 @@ export async function runPoc({
   if (templateId !== undefined) payload.templateId = templateId;
   if (envVars !== undefined) payload.envVars = envVars;
 
-  const result = await e2b.runPoC(payload);
+  const result = await sandbox.runPoC(payload);
   return {
     ...(result && typeof result === 'object' ? result : {}),
     egress: {
-      // General internet access requested; E2B also enables network access
+      // General internet access requested; sandbox also enables network access
       // (restricted to allowedDomains) whenever the allowlist is non-empty.
       allowInternet: Boolean(allowInternet),
       allowedDomains: domains,

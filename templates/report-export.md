@@ -9,25 +9,27 @@
 **Date:** {{date}}
 **Researcher:** {{researcher}}
 
-## Description / Summary
+## Summary
 
 {{summary}}
 
-## Vulnerability Details
+## Root cause
 
-**Root cause:** {{root_cause}}
+{{root_cause}}
 
-**Impact:** {{impact}}
-
-## Steps to Reproduce
+## Steps to reproduce
 
 {{steps}}
 
-## Proof of Concept / Evidence
+## Evidence
 
 {{evidence}}
 
-## Suggested Fix
+## Impact
+
+{{impact}}
+
+## Remediation
 
 {{remediation}}
 

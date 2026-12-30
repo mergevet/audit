@@ -12,7 +12,7 @@ function writeJson(file, value) {
 }
 
 function makeFixture() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-scan-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-scan-'));
   const dataDir = path.join(root, 'data');
   const packsDir = path.join(root, 'packs');
   const repoDir = path.join(root, 'repo');
@@ -169,7 +169,7 @@ test('scanRepo handles a single file target and empty data', () => {
   assert.ok(result.findings.length > 0);
   assert.equal(result.findings[0].file, 'app.js');
 
-  const emptyRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-scan-empty-'));
+  const emptyRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-scan-empty-'));
   assert.throws(() => scanRepo(fixture.repoDir, { dataDir: emptyRoot, packsDir: path.join(emptyRoot, 'packs') }), /bank data not found/);
 });
 
