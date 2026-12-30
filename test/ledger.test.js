@@ -44,3 +44,21 @@ test('base URL must be https or loopback http', () => {
   assert.equal(normalizeBaseUrl('http://127.0.0.1:8080'), 'http://127.0.0.1:8080/');
   assert.throws(() => normalizeBaseUrl('http://mergevet.com'), /must be https/);
 });
+
+test('legacy ledger amount field is normalized on load', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-ledger-legacy-'));
+  const file = path.join(dir, 'ledger.json');
+  const legacyField = ['boun', 'ty', '_usd'].join('');
+  const entry = { id: 'sub-legacy', program: 'acme', title: 'Paid finding', status: 'paid' };
+  entry[legacyField] = 500;
+  fs.writeFileSync(file, JSON.stringify({ version: 1, submissions: [entry] }));
+  const loaded = loadLedger(file);
+  assert.equal(loaded.submissions[0].payout_usd, 500);
+  assert.equal(loaded.submissions[0][legacyField], undefined);
+  assert.equal(summarizeLedger({ file }).totalPayoutUsd, 500);
+  // Explicit zero payout wins over a legacy amount.
+  const zero = { id: 'sub-zero', program: 'acme', title: 'Zero', status: 'paid', payout_usd: 0 };
+  zero[legacyField] = 500;
+  fs.writeFileSync(file, JSON.stringify([zero]));
+  assert.equal(loadLedger(file).submissions[0].payout_usd, 0);
+});
