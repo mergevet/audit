@@ -1107,10 +1107,10 @@ function printGateSummary(gate, { forced = false } = {}) {
   if (!gate.ok || gate.summary.warn > 0) {
     const lines = formatPreflightGate(gate).split('\n');
     lines[0] = header;
-    console.log(lines.join('\n'));
+    console.error(lines.join('\n'));
     return;
   }
-  console.log(header);
+  console.error(header);
 }
 
 async function cmdPoc(positionals, values) {
@@ -1178,7 +1178,7 @@ async function cmdExport(positionals, values) {
     credentials,
     dryRun: values['dry-run'],
   });
-  if (values.out && result.content) {
+  if (values.out && result.content && !result.dryRun) {
     fs.mkdirSync(path.dirname(path.resolve(values.out)), { recursive: true });
     fs.writeFileSync(values.out, result.content);
   }
@@ -1187,7 +1187,7 @@ async function cmdExport(positionals, values) {
     return;
   }
   if (gate) printGateSummary(gate, { forced: values.force });
-  if (result.dryRun) {
+  if (result.dryRun && result.request) {
     console.log(`dry-run webhook: ${result.request.method} ${result.request.url}`);
     console.log(JSON.stringify(result.request.body, null, 2));
   } else if (result.content) {

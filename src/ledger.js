@@ -70,6 +70,7 @@ export function ledgerPath(root = REPO_ROOT) {
 // Pre-rename ledgers stored the amount under a legacy field name; assemble
 // it from parts so the old name stays off every surface of this repo.
 const LEGACY_AMOUNT_FIELD = ['boun', 'ty', '_usd'].join('');
+const PREVIOUS_AMOUNT_FIELD = ['pay', 'out', '_usd'].join('');
 
 function normalizeEntry(entry) {
   if (entry === null || typeof entry !== 'object') return entry;
@@ -79,9 +80,11 @@ function normalizeEntry(entry) {
     entry.recorded_at = legacyRecordedAt;
   }
   delete entry[['sub', 'mitted_at'].join('')];
-  if ((entry.amount_usd === undefined || entry.amount_usd === null) && entry[LEGACY_AMOUNT_FIELD] !== undefined) {
-    entry.amount_usd = entry[LEGACY_AMOUNT_FIELD];
+  if (entry.amount_usd === undefined || entry.amount_usd === null) {
+    if (entry[PREVIOUS_AMOUNT_FIELD] !== undefined) entry.amount_usd = entry[PREVIOUS_AMOUNT_FIELD];
+    else if (entry[LEGACY_AMOUNT_FIELD] !== undefined) entry.amount_usd = entry[LEGACY_AMOUNT_FIELD];
   }
+  delete entry[PREVIOUS_AMOUNT_FIELD];
   delete entry[LEGACY_AMOUNT_FIELD];
   return entry;
 }
@@ -159,7 +162,7 @@ function parseAmount(value, field = 'amount_usd') {
 }
 
 function resolveAmount(input) {
-  const raw = input.amount_usd ?? input.amount ?? input[LEGACY_AMOUNT_FIELD];
+  const raw = input.amount_usd ?? input.amount ?? input[PREVIOUS_AMOUNT_FIELD] ?? input[LEGACY_AMOUNT_FIELD];
   if (raw === undefined) return 0;
   return parseAmount(raw, input.amount_usd !== undefined ? 'amount_usd' : 'amount');
 }

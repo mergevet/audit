@@ -35,6 +35,9 @@ test('normalizeSeverity maps names and falls back to medium', () => {
   assert.equal(normalizeSeverity('moderate'), 'medium');
   assert.equal(normalizeSeverity(''), 'medium');
   assert.equal(normalizeSeverity('nonsense'), 'medium');
+  assert.equal(normalizeSeverity('constructor'), 'medium');
+  assert.equal(normalizeSeverity(1), 'critical');
+  assert.equal(normalizeSeverity('5'), 'none');
 });
 
 test('composeReportBody prefers an explicit body and otherwise joins sections', () => {
@@ -85,14 +88,26 @@ test('webhook export requires a valid http(s) URL', () => {
   assert.throws(() => buildExportPayload('webhook', REPORT, {}), /requires credentials\.webhookUrl/);
   assert.throws(
     () => buildExportPayload('webhook', REPORT, { webhookUrl: 'ftp://example.test/x' }),
-    /must be http\(s\)/,
+    /must be https/,
+  );
+  assert.throws(
+    () => buildExportPayload('webhook', REPORT, { webhookUrl: 'http://hooks.example.test/report' }),
+    /must be https/,
+  );
+  assert.equal(
+    buildExportPayload('webhook', REPORT, { webhookUrl: 'http://127.0.0.1:9999/report' }).url,
+    'http://127.0.0.1:9999/report',
   );
 });
 
 test('exportReport resolves json locally without network', async () => {
   const result = await exportReport({ format: 'json', report: REPORT });
   assert.equal(result.format, 'json');
+  assert.equal(result.dryRun, false);
   assert.equal(JSON.parse(result.content).asset, 'api.acme.test');
+  const dry = await exportReport({ format: 'markdown', report: REPORT, dryRun: true });
+  assert.equal(dry.dryRun, true);
+  assert.match(dry.content, /IDOR in invoice API/);
 });
 
 test('exportReport dry-run returns the webhook request without sending', async () => {

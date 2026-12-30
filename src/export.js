@@ -19,9 +19,12 @@ const SEVERITY_MAP = {
 };
 
 /** Normalize a report severity (any case, CVSS-style names) to a rating. */
+const NUMERIC_SEVERITY_MAP = { 1: 'critical', 2: 'high', 3: 'medium', 4: 'low', 5: 'none' };
+
 export function normalizeSeverity(severity) {
   const key = String(severity ?? '').trim().toLowerCase();
-  return SEVERITY_MAP[key] || 'medium';
+  if (Object.hasOwn(NUMERIC_SEVERITY_MAP, key)) return NUMERIC_SEVERITY_MAP[key];
+  return Object.hasOwn(SEVERITY_MAP, key) ? SEVERITY_MAP[key] : 'medium';
 }
 
 function toText(value) {
@@ -46,8 +49,9 @@ function validateWebhookUrl(raw) {
   } catch {
     throw new Error(`webhook URL is invalid: ${value}`);
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error(`webhook URL must be http(s): ${value}`);
+  const loopback = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(parsed.hostname.toLowerCase());
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && loopback)) {
+    throw new Error(`webhook URL must be https (or http on loopback): ${value}`);
   }
   return value;
 }
@@ -118,6 +122,9 @@ function markdownSection(title, value) {
 /** Compose the Markdown body of a report from its structured fields. */
 export function composeReportBody(report = {}) {
   if (typeof report.body === 'string' && report.body.trim()) return report.body;
+  if (typeof report.vulnerability_information === 'string' && report.vulnerability_information.trim()) {
+    return report.vulnerability_information;
+  }
   return [
     markdownSection('Summary', report.summary),
     markdownSection('Asset', report.asset),
@@ -198,7 +205,7 @@ export async function exportReport({
 } = {}) {
   const payload = buildExportPayload(format, report, credentials);
   if (payload.format !== 'webhook') {
-    return { format: payload.format, dryRun: false, content: payload.content };
+    return { format: payload.format, dryRun: Boolean(dryRun), content: payload.content };
   }
   if (dryRun) {
     return { format: payload.format, dryRun: true, request: payload };

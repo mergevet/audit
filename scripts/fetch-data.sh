@@ -24,6 +24,11 @@ fetch_git() {
   local url="$1" dest="$2" label="$3"
   if [ -d "$dest/.git" ]; then
     echo "==> $label (pull)"
+    if git -C "$dest" remote get-url origin >/dev/null 2>&1; then
+      git -C "$dest" remote set-url origin "$url"
+    else
+      git -C "$dest" remote add origin "$url"
+    fi
     git -C "$dest" pull --ff-only --depth 1 >/dev/null 2>&1 \
       || echo "    (skipped pull; local copy kept)"
   else
@@ -40,6 +45,20 @@ if [ -n "${AUDIT_BANK_SOURCE_DIR:-}" ]; then
     echo "AUDIT_BANK_SOURCE_DIR is not a directory: $SRC" >&2
     exit 1
   fi
+  SRC_REAL="$(cd "$SRC" && pwd -P)"
+  DATA_REAL="$(cd "$DATA" && pwd -P)"
+  case "$SRC_REAL" in
+    "$DATA_REAL"|"$DATA_REAL"/*)
+      echo "AUDIT_BANK_SOURCE_DIR must not be inside ./data: $SRC" >&2
+      exit 1
+      ;;
+  esac
+  case "$DATA_REAL" in
+    "$SRC_REAL"/*)
+      echo "AUDIT_BANK_SOURCE_DIR must not contain ./data: $SRC" >&2
+      exit 1
+      ;;
+  esac
   for part in bug-bank sec-bank; do
     if [ -d "$SRC/$part" ]; then
       echo "==> $part (copy from AUDIT_BANK_SOURCE_DIR)"

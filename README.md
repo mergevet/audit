@@ -1,9 +1,12 @@
-# audit
+<p align="center">
+  <img src="docs/banner.png" alt="MergeVet audit — verified findings, proven by execution" width="100%">
+</p>
 
 <p align="center">
   <a href="https://github.com/mergevet/audit/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/mergevet/audit/ci.yml?branch=main&label=CI" alt="CI"></a>
   <img src="https://img.shields.io/badge/Node-%3E%3D20-339933?logo=node.js&logoColor=white" alt="Node >= 20">
   <img src="https://img.shields.io/badge/dependencies-zero-blue" alt="Zero dependencies">
+  <img src="https://img.shields.io/badge/patterns-36%2C876-12B681" alt="36,876 patterns">
 </p>
 
 **MergeVet audit** is a verified-finding workbench: search curated bug and
@@ -32,6 +35,9 @@ execution, not guessed.
 
 - Node.js >= 20
 - No npm dependencies
+- The `browser` command additionally needs a Node.js release with a global
+  `WebSocket` (Node.js 22+, or Node.js 20.10+ run with
+  `--experimental-websocket`) and a local Chrome/Chromium.
 
 Pattern-bank data is not bundled with this repository; it lives in `data/`
 (gitignored). The bundled pack under `packs/` works without it. To use bank
