@@ -37,7 +37,7 @@ function startServer() {
 }
 
 function listChromeTempDirs() {
-  return fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith('proof-chrome-'));
+  return fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith('audit-chrome-'));
 }
 
 test('resolveScreenshotPath resolves relative paths and ignores empty values', () => {

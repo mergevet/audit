@@ -146,96 +146,96 @@ const OPTIONS = {
   help: { type: 'boolean', short: 'h', default: false },
 };
 
-const HELP = `proof — MergeVet verified finding workbench
+const HELP = `audit — MergeVet verified finding workbench
 
 Banks
-  proof search <query...> [--bank bug|security|pack] [--lang go] [--category xss]
+  audit search <query...> [--bank bug|security|pack] [--lang go] [--category xss]
                              [--top 10] [--min-score 0.3] [--json]
-  proof show <pattern-id> [--json]
-  proof stats [--categories] [--json]
-  proof scan <dir|file> [--lang go] [--category xss] [--bank bug|security|pack]
+  audit show <pattern-id> [--json]
+  audit stats [--categories] [--json]
+  audit scan <dir|file> [--lang go] [--category xss] [--bank bug|security|pack]
                            [--top 25] [--per-file 3] [--min-score 0.25]
                            [--max-files 300] [--exclude data,runbooks] [--out scan.json] [--json]
-  proof cvss <CVSS:3.1/AV:N/...> [--json]
+  audit cvss <CVSS:3.1/AV:N/...> [--json]
 
 Programs (programs/<slug>.json)
-  proof program add <slug> [--name ..] [--platform ..] [--url ..]
+  audit program add <slug> [--name ..] [--platform ..] [--url ..]
                              [--scope-in a.com,b.com] [--scope-out ..] [--force]
-  proof program list [--json]
-  proof program show <slug>
+  audit program list [--json]
+  audit program show <slug>
 
 Reports (templates/report*.md)
-  proof report init <slug> [--program <slug>] [--out reports/<slug>.json]
-  proof report render <draft.json> [--platform markdown|hackerone|bugcrowd]
+  audit report init <slug> [--program <slug>] [--out reports/<slug>.json]
+  audit report render <draft.json> [--platform markdown|hackerone|bugcrowd]
                              [--out reports/<slug>.md] [--template file]
 
 Ledger (ledger.json)
-  proof ledger add --program <slug> --title ".." [--asset ..] [--severity High]
+  audit ledger add --program <slug> --title ".." [--asset ..] [--severity High]
                       [--status submitted] [--payout 0] [--report path] [--notes ..]
-  proof ledger add --from-report <draft.json> [--status draft] [--report path]
-  proof ledger list [--status ..] [--program ..] [--json]
-  proof ledger set <id> [--status paid] [--payout 500] [--notes ..]
-  proof ledger summary [--by-program] [--json]
-  proof ledger export [--format csv|markdown] [--out file] [--status ..] [--program ..]
+  audit ledger add --from-report <draft.json> [--status draft] [--report path]
+  audit ledger list [--status ..] [--program ..] [--json]
+  audit ledger set <id> [--status paid] [--payout 500] [--notes ..]
+  audit ledger summary [--by-program] [--json]
+  audit ledger export [--format csv|markdown] [--out file] [--status ..] [--program ..]
 
 Triage (MergeVet finding -> report draft -> ledger)
-  proof triage <audit.json|findings.json|audit-job-id> [--job <audit-job-id>] [--finding <id|index>]
+  audit triage <audit.json|findings.json|audit-job-id> [--job <audit-job-id>] [--finding <id|index>]
                   [--program slug] [--asset ..] [--researcher ..] [--slug ..]
                   [--out reports/<slug>.json] [--ai] [--ledger] [--json]
-  proof report from-audit <audit-job-id|audit.json> [--finding ..] [--program ..]
+  audit report from-audit <audit-job-id|audit.json> [--finding ..] [--program ..]
                              [--out reports/<slug>.json] [--ai] [--ledger]
-  proof ai triage <audit.json|findings.json> [--finding ..] [--program ..] [--out ..] [--ledger]
+  audit ai triage <audit.json|findings.json> [--finding ..] [--program ..] [--out ..] [--ledger]
 
 Import & live validation
-  proof import <github-url|dir> [--ref main] [--dest dir] [--out bundle.json] [--json]
-  proof scope <program> <url> [--json]
-  proof replay <file.har|curl.sh|request.json> [--program <slug>] [--out evidence.md] [--json]
-  proof recon subs <domain> [--json]
-  proof recon crawl <url> [--program <slug>] [--depth 2] [--max-pages 50]
+  audit import <github-url|dir> [--ref main] [--dest dir] [--out bundle.json] [--json]
+  audit scope <program> <url> [--json]
+  audit replay <file.har|curl.sh|request.json> [--program <slug>] [--out evidence.md] [--json]
+  audit recon subs <domain> [--json]
+  audit recon crawl <url> [--program <slug>] [--depth 2] [--max-pages 50]
                           [--provider static|firecrawl|auto] [--out file] [--json]
-  proof recon js <file|url> [--json]
-  proof recon openapi <file> [--json]
-  proof recon search <query> [--provider keenable|firecrawl] [--top 10] [--json]
-  proof dedupe <draft.json|query...> [--corpus dir] [--top 5] [--threshold 0.3]
+  audit recon js <file|url> [--json]
+  audit recon openapi <file> [--json]
+  audit recon search <query> [--provider keenable|firecrawl] [--top 10] [--json]
+  audit dedupe <draft.json|query...> [--corpus dir] [--top 5] [--threshold 0.3]
                       [--online] [--provider auto|hackerone|keenable] [--json]
-  proof idor <config.json> [--json]
-  proof race <config.json> [--json]
-  proof poc <script-file|code> [--lang python] [--program <slug>] [--domain a.com,b.com]
+  audit idor <config.json> [--json]
+  audit race <config.json> [--json]
+  audit poc <script-file|code> [--lang python] [--program <slug>] [--domain a.com,b.com]
                     [--allow-internet] [--timeout 30000] [--env KEY=VALUE ..] [--env-file path ..]
                     [--out result.json] [--json]
-  proof monitor <snapshot.json> <assets.json> [--json]
-  proof monitor watch <query...> [--name ..] [--top 10] [--json]   (Keenable live monitor)
-  proof monitor list [--status active] [--top 50] [--json]
-  proof monitor check <monitor-id> [--top 10] [--json]
-  proof monitor trigger <monitor-id> [--json]
-  proof preflight <report.md|draft.json> --platform hackerone|bugcrowd|webhook
+  audit monitor <snapshot.json> <assets.json> [--json]
+  audit monitor watch <query...> [--name ..] [--top 10] [--json]   (Keenable live monitor)
+  audit monitor list [--status active] [--top 50] [--json]
+  audit monitor check <monitor-id> [--top 10] [--json]
+  audit monitor trigger <monitor-id> [--json]
+  audit preflight <report.md|draft.json> --platform hackerone|bugcrowd|webhook
                      [--program slug] [--team-handle ..] [--credentials-file path]
                      [--structured-scope-id ..] [--online] [--provider auto|hackerone|keenable]
                      [--corpus dir] [--top 5] [--threshold 0.3] [--skip-checks name,...] [--json]
-  proof submit <report.md|draft.json> --platform hackerone|bugcrowd|webhook
+  audit submit <report.md|draft.json> --platform hackerone|bugcrowd|webhook
                   [--program slug] [--team-handle ..] [--username ..] [--token ..]
                   [--credentials-file path] [--webhook-url ..] [--dry-run] [--force] [--skip-gate] [--json]
                   (runs pre-submit gate: cleanliness, scope, dedupe, H1 eligibility)
-  proof browser <url> [--screenshot shot.png] [--json]
-  proof providers [--json]
-  proof semgrep <dir> [--config p/security-audit,path] [--severity high] [--exclude pat]
+  audit browser <url> [--screenshot shot.png] [--json]
+  audit providers [--json]
+  audit semgrep <dir> [--config p/security-audit,path] [--severity high] [--exclude pat]
                          [--max-findings 100] [--max-target-bytes 1000000] [--timeout 120000]
                          [--bin path] [--out file] [--json]
-  proof nuclei <url...|targets.txt> [--program slug] [--templates path,...] [--severity high,critical]
+  audit nuclei <url...|targets.txt> [--program slug] [--templates path,...] [--severity high,critical]
                   [--tags ..] [--exclude-tags ..] [--rate 5] [--concurrency 25] [--timeout-sec 10]
                   [--timeout 180000] [--retries 0] [--header "X-Proof-Research: sierabl"] [--max-findings 100]
                   [--bin path] [--out file] [--json]
-  proof ai <prompt...> [--system ".."] [--max-tokens 2048] [--temperature 0.2] [--json]
+  audit ai <prompt...> [--system ".."] [--max-tokens 2048] [--temperature 0.2] [--json]
 
 MergeVet API (MERGEVET_BASE_URL, MERGEVET_API_KEY)
-  proof api health|banks [--json]
-  proof pr <github-pr-url | diff-file> [--no-wait] [--timeout ms] [--json]
-  proof audit <dir|github-url> [--repo name] [--ecosystem auto] [--ref ..] [--exclude data,runbooks] [--json]
-  proof prove <audit-job-id> <finding-id> [--json]
-  proof bug-report --title ".." --description ".." [--category missed-bug|false-positive|product-bug|other]
+  audit api health|banks [--json]
+  audit pr <github-pr-url | diff-file> [--no-wait] [--timeout ms] [--json]
+  audit audit <dir|github-url> [--repo name] [--ecosystem auto] [--ref ..] [--exclude data,runbooks] [--json]
+  audit prove <audit-job-id> <finding-id> [--json]
+  audit bug-report --title ".." --description ".." [--category missed-bug|false-positive|product-bug|other]
                        [--repo owner/repo] [--url ..] [--review-id ..] [--contact ..] [--json]
-  proof bug-report --get <bug-report-id>
-  proof missed --title ".." --description ".." [--repo owner/repo] [--url ..] [--json]
+  audit bug-report --get <bug-report-id>
+  audit missed --title ".." --description ".." [--repo owner/repo] [--url ..] [--json]
 
 Data lives in data/ (gitignored); refresh with: npm run fetch-data
 .env is loaded automatically when present.
@@ -1001,7 +1001,7 @@ function resolveSubmitCredentials(platform, values) {
   if (platform === 'webhook') {
     return {
       ...parsed,
-      webhookUrl: values['webhook-url'] ?? parsed.webhookUrl ?? process.env.PROOF_WEBHOOK_URL,
+      webhookUrl: values['webhook-url'] ?? parsed.webhookUrl ?? process.env.AUDIT_WEBHOOK_URL,
       token: values.token ?? parsed.token ?? process.env.PROOF_WEBHOOK_TOKEN,
     };
   }

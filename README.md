@@ -1,20 +1,20 @@
-# proof
+# audit
 
 <p align="center">
-  <a href="https://github.com/mergevet/proof/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/mergevet/proof/ci.yml?branch=main&label=CI" alt="CI"></a>
+  <a href="https://github.com/mergevet/audit/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/mergevet/audit/ci.yml?branch=main&label=CI" alt="CI"></a>
   <img src="https://img.shields.io/badge/Node-%3E%3D20-339933?logo=node.js&logoColor=white" alt="Node >= 20">
   <img src="https://img.shields.io/badge/dependencies-zero-blue" alt="Zero dependencies">
   <img src="https://img.shields.io/badge/banks-36%2C876%20patterns-5B5BD6" alt="36,876 patterns">
 </p>
 
-MergeVet proof workbench: curated pattern-bank search, codebase audit,
+MergeVet audit workbench: curated pattern-bank search, codebase audit,
 sandbox proof-of-concept verification, and evidence-backed reports.
 Findings are proven by execution, not guessed.
 
-Internal workbench behind MergeVet: search the curated **Bug Patterns Bank**
+The audit workbench behind MergeVet: search the curated **Bug Patterns Bank**
 (14,313 patterns) and **Security Patterns Bank** (22,563 patterns) locally,
 track programs, render submission-ready reports, keep a submission ledger, and
-talk to the MergeVet API. The proof gate from this repo is what MergeVet
+talk to the MergeVet API. The sandbox proof gate from this repo is what MergeVet
 findings must pass before they are reported as real bugs.
 
 ## Requirements
@@ -89,12 +89,12 @@ duplicate sections).
 
 ```bash
 # standalone gate check (exit 1 on any fail)
-proof preflight reports/idor-invoice.json --platform hackerone --program acme-cloud \
+audit preflight reports/idor-invoice.json --platform hackerone --program acme-cloud \
   --team-handle acme --structured-scope-id 12345 --online
-proof preflight reports/idor-invoice.md --platform bugcrowd --program acme-cloud --json
+audit preflight reports/idor-invoice.md --platform bugcrowd --program acme-cloud --json
 
 # submit runs the gate automatically; --skip-gate bypasses it, --force submits despite fails
-proof submit reports/idor-invoice.json --platform hackerone --team-handle acme --dry-run
+audit submit reports/idor-invoice.json --platform hackerone --team-handle acme --dry-run
 ```
 
 The gate (`src/presubmit.js`) checks: cleanliness (no `Status: draft`,
@@ -164,64 +164,64 @@ LLM helper (`src/llm.js`, OpenAI-compatible): `proof ai <prompt...>` uses the
 variables: `MERGEVET_BASE_URL`, `MERGEVET_API_KEY`, `MERGEVET_TENANT`,
 `FIRECRAWL_API_KEY`, `KEENABLE_API_KEY` / `KEENABLE_API_URL`, `E2B_API_KEY`,
 `HACKERONE_API_USERNAME` / `HACKERONE_API_TOKEN`, `BUGCROWD_API_TOKEN`,
-`PROOF_WEBHOOK_URL`.
+`AUDIT_WEBHOOK_URL`.
 
 ### Verified finding workflow (P0–P2)
 
 ```bash
 # Scope + import + audit
-proof import https://github.com/owner/repo --ref main --out imports/target.json
-proof scope acme https://api.acme.test/v1/users
-proof audit https://github.com/owner/repo --repo owner/repo   # or a local dir
-proof prove <audit-job-id> <finding-id>
+audit import https://github.com/owner/repo --ref main --out imports/target.json
+audit scope acme https://api.acme.test/v1/users
+audit audit https://github.com/owner/repo --repo owner/repo   # or a local dir
+audit prove <audit-job-id> <finding-id>
 
 # Reports (CVSS 3.1 auto-score, platform templates) + submission
-proof cvss "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
-proof report init idor-invoice --program acme
-proof report render reports/idor-invoice.json --platform hackerone --out reports/idor-invoice.md
-proof submit reports/idor-invoice.json --platform hackerone --dry-run
-proof submit reports/idor-invoice.md --platform hackerone --team-handle acme
+audit cvss "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+audit report init idor-invoice --program acme
+audit report render reports/idor-invoice.json --platform hackerone --out reports/idor-invoice.md
+audit submit reports/idor-invoice.json --platform hackerone --dry-run
+audit submit reports/idor-invoice.md --platform hackerone --team-handle acme
 
 # Tracker
-proof ledger add --program acme --title "IDOR invoice" --severity High --status submitted
-proof ledger summary --by-program
-proof ledger export --format csv --out exports/ledger.csv
+audit ledger add --program acme --title "IDOR invoice" --severity High --status submitted
+audit ledger summary --by-program
+audit ledger export --format csv --out exports/ledger.csv
 
 # Live replay with egress allowlist (curl / HAR)
-proof replay capture.har --program acme --out evidence/replay.md
+audit replay capture.har --program acme --out evidence/replay.md
 
 # Recon
-proof recon subs acme.test
-proof recon crawl https://app.acme.test --program acme --out recon/acme.json
-proof recon crawl https://app.acme.test --provider firecrawl     # JS-heavy sites
-proof recon crawl https://app.acme.test --provider auto          # static, Firecrawl fallback if thin
-proof recon js bundle.js
-proof recon openapi openapi.json
-proof recon search "site:acme.test api docs" --provider keenable
+audit recon subs acme.test
+audit recon crawl https://app.acme.test --program acme --out recon/acme.json
+audit recon crawl https://app.acme.test --provider firecrawl     # JS-heavy sites
+audit recon crawl https://app.acme.test --provider auto          # static, Firecrawl fallback if thin
+audit recon js bundle.js
+audit recon openapi openapi.json
+audit recon search "site:acme.test api docs" --provider keenable
 
 # Duplicate check, IDOR, race, monitor, sandbox PoC
-proof dedupe reports/idor-invoice.json --corpus disclosures --online --provider auto  # local + HackerOne Hacktivity GraphQL + Keenable
-proof idor idor-config.json
-proof race race-config.json
-proof monitor snapshots/acme.json recon/acme.json
-proof monitor watch "acme.test new subdomain" --name acme-assets     # Keenable live monitor
-proof monitor list
-proof monitor check <monitor-id>
-proof poc ./poc.py --program acme                    # E2B + scope-derived egress allowlist
-proof poc ./poc.py --program acme --domain api.acme.test --allow-internet
-proof poc ./poc.py --program acme --env-file poc.env   # authenticated web exploit (cookies/tokens in protected env file)
-proof poc ./poc.py --program acme --env DEBUG=1        # non-sensitive ad-hoc env var
-proof submit reports/idor-invoice.json --platform hackerone \
+audit dedupe reports/idor-invoice.json --corpus disclosures --online --provider auto  # local + HackerOne Hacktivity GraphQL + Keenable
+audit idor idor-config.json
+audit race race-config.json
+audit monitor snapshots/acme.json recon/acme.json
+audit monitor watch "acme.test new subdomain" --name acme-assets     # Keenable live monitor
+audit monitor list
+audit monitor check <monitor-id>
+audit poc ./poc.py --program acme                    # E2B + scope-derived egress allowlist
+audit poc ./poc.py --program acme --domain api.acme.test --allow-internet
+audit poc ./poc.py --program acme --env-file poc.env   # authenticated web exploit (cookies/tokens in protected env file)
+audit poc ./poc.py --program acme --env DEBUG=1        # non-sensitive ad-hoc env var
+audit submit reports/idor-invoice.json --platform hackerone \
   --credentials-file "/path/to/hackerone-creds" --dry-run
 
 # Browser (CDP, system Chrome) + providers status
-proof browser https://app.acme.test --screenshot shot.png
-proof providers
+audit browser https://app.acme.test --screenshot shot.png
+audit providers
 
 # Local scanners (require semgrep / nuclei binaries; SEMGREP_BIN / NUCLEI_BIN override)
-proof semgrep ./target-repo --config p/security-audit --max-findings 100 --out recon/semgrep.json
-proof nuclei https://app.acme.test --program acme --templates http/technologies --severity high,critical --rate 5 --json
-proof nuclei targets.txt --program acme --header "X-Proof-Research: <username>" --out recon/nuclei.json
+audit semgrep ./target-repo --config p/security-audit --max-findings 100 --out recon/semgrep.json
+audit nuclei https://app.acme.test --program acme --templates http/technologies --severity high,critical --rate 5 --json
+audit nuclei targets.txt --program acme --header "X-Proof-Research: <username>" --out recon/nuclei.json
 ```
 
 `proof semgrep` normalizes Semgrep JSON (`ruleId`, `file`, `line`, severity, message, CWE, fingerprint, …).
@@ -247,7 +247,7 @@ data/
   .cache/bug-bank-vectors.json    local sparse embedding cache (auto-built)
 ```
 
-`data/` is gitignored because this repo is internal while `veriforgeai/sec-bank`
+`data/` is gitignored because bank data stays out of this public repo while `veriforgeai/sec-bank`
 is private. Local state (`programs/*.json`, `reports/*`, `ledger.json`) is also
 gitignored until a report is ready to publish.
 

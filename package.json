@@ -1,11 +1,11 @@
 {
-  "name": "@mergevet/proof",
+  "name": "@mergevet/audit",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "MergeVet proof workbench: curated Bug/Security Bank search, audit, sandbox proof-of-concept verification, reports, and ledger.",
+  "description": "MergeVet audit workbench: curated Bug/Security Bank search, codebase audit, sandbox proof-of-concept verification, reports, and ledger.",
   "bin": {
-    "proof": "./src/cli.js"
+    "audit": "./src/cli.js"
   },
   "scripts": {
     "test": "node --test",

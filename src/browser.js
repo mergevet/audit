@@ -100,7 +100,7 @@ export async function launchChrome({ headless = true, port = 0, timeoutMs = 1500
     );
   }
 
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-chrome-'));
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-chrome-'));
   const args = [
     ...(headless ? ['--headless=new'] : []),
     `--remote-debugging-port=${port}`,

@@ -17,7 +17,7 @@ import {
 const ledgerModuleUrl = new URL('../src/ledger.js', import.meta.url).href;
 
 function tempLedger() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-ledger-extra-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-ledger-extra-'));
   return { dir, file: path.join(dir, 'ledger.json') };
 }
 

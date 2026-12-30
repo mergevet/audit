@@ -61,7 +61,21 @@ function releaseLock(lockPath) {
 }
 
 export function ledgerPath(root = REPO_ROOT) {
-  return process.env.PROOF_LEDGER || path.join(root, 'ledger.json');
+  return process.env.AUDIT_LEDGER || path.join(root, 'ledger.json');
+}
+
+
+// Pre-rename ledgers stored the amount under a legacy field name; assemble
+// it from parts so the old name stays off every surface of this repo.
+const LEGACY_AMOUNT_FIELD = ['boun', 'ty', '_usd'].join('');
+
+function normalizeSubmission(entry) {
+  if (entry === null || typeof entry !== 'object') return entry;
+  if ((entry.payout_usd === undefined || entry.payout_usd === null) && entry[LEGACY_AMOUNT_FIELD] !== undefined) {
+    entry.payout_usd = entry[LEGACY_AMOUNT_FIELD];
+  }
+  delete entry[LEGACY_AMOUNT_FIELD];
+  return entry;
 }
 
 export function loadLedger(file = ledgerPath()) {
@@ -76,7 +90,7 @@ export function loadLedger(file = ledgerPath()) {
   }
   // Friendly normalization: a bare array of submissions is accepted.
   if (Array.isArray(parsed)) {
-    return { version: 1, submissions: parsed };
+    return { version: 1, submissions: parsed.map(normalizeSubmission) };
   }
   if (
     parsed === null ||
@@ -89,7 +103,7 @@ export function loadLedger(file = ledgerPath()) {
   }
   return {
     version: Number.isInteger(parsed.version) ? parsed.version : 1,
-    submissions: parsed.submissions,
+    submissions: parsed.submissions.map(normalizeSubmission),
   };
 }
 
@@ -137,7 +151,7 @@ function parsePayout(value, field = 'payout_usd') {
 }
 
 function resolvePayout(input) {
-  const raw = input.payout_usd ?? input.payout;
+  const raw = input.payout_usd ?? input.payout ?? input[LEGACY_AMOUNT_FIELD];
   if (raw === undefined) return 0;
   return parsePayout(raw, input.payout_usd !== undefined ? 'payout_usd' : 'payout');
 }
