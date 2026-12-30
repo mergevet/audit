@@ -30,6 +30,9 @@ import { draftFromFinding, findingsFromAudit, ledgerInputFromDraft, mergeTriage,
 import { runPoc, runPocFile } from './poc.js';
 import { crawlAuto } from './crawl-auto.js';
 import { safeText, sanitizeConsoleArg } from './terminal.js';
+import { isEngineAvailable, runEngine } from './engine-bridge.js';
+import { loadPlaybooks, playbooksFor, formatPlaybook } from './playbooks.js';
+import { embed as voyageEmbed, rerank as voyageRerank, isVoyageConfigured } from './voyage.js';
 
 const ENV_FILE = path.join(REPO_ROOT, '.env');
 try {
@@ -50,6 +53,7 @@ const OPTIONS = {
   lang: { type: 'string' },
   language: { type: 'string' },
   category: { type: 'string' },
+  surface: { type: 'string' },
   top: { type: 'string' },
   'min-score': { type: 'string' },
   'per-file': { type: 'string' },
@@ -231,6 +235,29 @@ MergeVet API (AUDIT_API_BASE_URL, AUDIT_API_KEY)
                        [--repo owner/repo] [--url ..] [--review-id ..] [--contact ..] [--json]
   audit bug-report --get <bug-report-id>
   audit missed --title ".." --description ".." [--repo owner/repo] [--url ..] [--json]
+
+Autonomous engine (requires engine/bin/audit-engine; see scripts/build-engine.sh)
+  audit task run --program <slug> --goal ".." [--task <id>] [--workers N] [--deterministic] [--json]
+  audit task list|status <id>|graph <id> [--json]
+  audit task approve <task> <approval-id> [--by ..] [--reason ..]
+  audit task reject <task> <approval-id> [--by ..] [--reason ..]
+  audit task approvals <task> [--status pending] [--json]
+  audit task hint <task> "text" | audit task message <task> "text"
+  audit task pause <task> | resume <task> | drain <task> | panic <task> [--reason ..]
+  audit panic [--task <id> | --all] [--kill-sandboxes] [--reason ..]
+  audit proxy serve [--addr 127.0.0.1:8788] [--program <slug>] [--residential] [--state-dir dir]
+  audit verify --task <id> --finding <id> [--json]
+  audit fix --task <id> --finding <id> --repo <dir> [--dry-run] [--branch name] [--pr] [--json]
+  audit retest --task <id> --finding <id> [--json]
+  audit matrix --config <file.json> [--json]
+  audit watch --program <slug> [--once] [--interval 60] [--json]
+  audit ci --program <slug> [--repo <dir>] [--goal ".."] [--json]
+
+Playbooks (packs/playbooks/*.jsonl)
+  audit playbooks [query...] [--surface web|api|network|mobile|agent|mcp] [--category ..] [--lang ..] [--top N] [--json]
+  audit playbooks show <id> [--json]
+  audit voyage embed <text...> [--json]
+  audit voyage rerank <query> <document...> [--json]
 
 Data lives in data/ (gitignored); refresh with: npm run fetch-data
 .env is loaded automatically when present.
@@ -1566,7 +1593,86 @@ async function cmdBugReport(positionals, values, { forceCategory } = {}) {
   else console.log(`reported ${report.id} (${report.category}) — ${report.title}`);
 }
 
+const ENGINE_COMMANDS = new Set([
+  'task',
+  'proxy',
+  'panic',
+  'verify',
+  'fix',
+  'retest',
+  'matrix',
+  'surface',
+  'context',
+  'sandbox',
+  'watch',
+  'ci',
+]);
+
+function cmdPlaybooks(positionals, values) {
+  const args = positionals.slice(1);
+  if (args[0] === 'show') {
+    const id = args[1];
+    if (!id) fail('usage: audit playbooks show <id> [--json]');
+    const playbook = loadPlaybooks().find((item) => item.id === id);
+    if (!playbook) fail(`playbook not found: ${id}`);
+    if (values.json) console.log(JSON.stringify(playbook, null, 2));
+    else console.log(formatPlaybook(playbook));
+    return;
+  }
+  const list = playbooksFor({
+    surface: values.surface,
+    category: values.category,
+    language: values.language || values.lang,
+    query: args.join(' '),
+  });
+  const limit = values.top ? Math.max(0, Number(values.top) || 0) : 0;
+  const rows = limit > 0 ? list.slice(0, limit) : list;
+  if (values.json) {
+    console.log(JSON.stringify(rows, null, 2));
+    return;
+  }
+  for (const playbook of rows) {
+    console.log(`${playbook.id}\t[${playbook.surface}/${playbook.category}]\t${playbook.title}`);
+  }
+}
+
+async function cmdVoyage(positionals, values) {
+  if (!isVoyageConfigured()) fail('voyage is not configured: set AUDIT_VOYAGE_API_KEY');
+  const action = positionals[1];
+  if (action === 'embed') {
+    const texts = positionals.slice(2);
+    if (texts.length === 0) fail('usage: audit voyage embed <text...> [--json]');
+    const result = await voyageEmbed(texts);
+    if (values.json) console.log(JSON.stringify(result, null, 2));
+    else console.log(`embedded ${result.embeddings?.length ?? 0} item(s)`);
+    return;
+  }
+  if (action === 'rerank') {
+    const query = positionals[2];
+    const documents = positionals.slice(3);
+    if (!query || documents.length === 0) fail('usage: audit voyage rerank <query> <document...> [--json]');
+    const result = await voyageRerank(query, documents);
+    if (values.json) console.log(JSON.stringify(result, null, 2));
+    else for (const item of result.results ?? []) console.log(`${item.index}\t${item.relevanceScore}\t${documents[item.index]}`);
+    return;
+  }
+  fail('usage: audit voyage embed|rerank ...');
+}
+
 async function main(argv) {
+  if (argv[0] === 'engine' || ENGINE_COMMANDS.has(argv[0])) {
+    const args = argv[0] === 'engine' ? argv.slice(1) : argv;
+    if (!isEngineAvailable()) {
+      fail('engine binary is not built; run scripts/build-engine.sh or set AUDIT_ENGINE_BIN');
+    }
+    const env = { AUDIT_REPO_ROOT: REPO_ROOT, AUDIT_CWD: process.cwd() };
+    if (!process.env.AUDIT_STATE_DIR) env.AUDIT_STATE_DIR = path.join(REPO_ROOT, 'state');
+    const result = runEngine(args, { env });
+    if (result.stdout) process.stdout.write(result.stdout);
+    if (result.stderr) process.stderr.write(result.stderr);
+    if (result.status !== 0) process.exitCode = result.status ?? 1;
+    return;
+  }
   let positionals;
   let values;
   try {
@@ -1645,6 +1751,14 @@ async function main(argv) {
       return cmdBugReport(positionals, values);
     case 'missed':
       return cmdBugReport(positionals, values, { forceCategory: 'missed-bug' });
+    case 'playbooks':
+      return cmdPlaybooks(positionals, values);
+    case 'voyage':
+      return cmdVoyage(positionals, values);
+    case 'embed':
+      return cmdVoyage(['voyage', ...positionals], values);
+    case 'rerank':
+      return cmdVoyage(['voyage', ...positionals], values);
     default:
       fail(`unknown command: ${command}\n\n${HELP}`);
   }

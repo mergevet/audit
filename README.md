@@ -30,11 +30,26 @@ execution, not guessed.
   Markdown, or a webhook you control.
 - **Ledger** — a local record of findings and their status, with per-program
   summaries and CSV/Markdown export.
+- **Autonomous engine** — a planner/worker loop over two linked graphs (a
+  shared asset graph and a per-task exploration graph), with budgets, traced
+  tool calls, guardrails, human approvals, pause/drain/panic controls and
+  resumable task state.
+- **Proof, fix and retest** — an independent re-exploit verifier, patch
+  generation with an optional pull request, and retest checks including
+  bypass variants.
+- **Surfaces and playbooks** — deterministic planners for web/API, network,
+  mobile and agent/MCP targets, plus a first-party playbook library and an
+  optional embedding/rerank adapter.
+- **Continuous runs** — watch/CI entry points for deploy-driven incremental
+  runs, plus a recording proxy with residential egress and sandbox execution.
 
 ## Requirements
 
 - Node.js >= 20
 - No npm dependencies
+- The autonomous engine is a small Go 1.24+ module using only the standard
+  library. Build it with `scripts/build-engine.sh` (or set
+  `AUDIT_ENGINE_BIN`); the Node CLI forwards engine commands to that binary.
 - The `browser` command additionally needs a Node.js release with a global
   `WebSocket` (Node.js 22+, or Node.js 20.10+ run with
   `--experimental-websocket`) and a local Chrome/Chromium.
@@ -57,6 +72,9 @@ node src/cli.js search "ssrf redirect metadata endpoint" --top 5
 node src/cli.js search "innerHTML user input" --bank security --category xss
 node src/cli.js scan ./my-repo --top 25
 node src/cli.js cvss "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+scripts/build-engine.sh
+node src/cli.js task run --program acme-cloud --goal "audit the login flow" --json
+node src/cli.js playbooks --surface api --top 5
 ```
 
 ## Commands
@@ -136,6 +154,51 @@ audit nuclei https://app.acme.test --program acme-cloud --severity high,critical
 limited to the program's in-scope hosts (plus any `--domain` you add), and
 reports the exit code, output, and effective egress policy.
 
+### Autonomous engine
+
+The engine keeps state under `state/` (gitignored) and is driven through the
+Node CLI. Commands forward to `engine/bin/audit-engine`; `audit engine ...`
+is the raw pass-through.
+
+```bash
+audit task run --program acme-cloud --goal "test the invoice API" [--deterministic] [--verify] [--json]
+audit task list
+audit task status <task-id> [--json]
+audit task graph <task-id>
+audit task hint <task-id> "pivot to the GraphQL gateway"
+audit task approvals <task-id>
+audit task approve <task-id> <approval-id>
+audit task pause|resume|drain|panic <task-id>
+audit panic [--task <task-id>] [--all] [--kill-sandboxes]
+audit proxy serve --program acme-cloud [--residential] [--addr 127.0.0.1:8788]
+audit verify --task <task-id> --finding <finding-id> [--steps repro.json] [--sandbox]
+audit fix --task <task-id> --finding <finding-id> --repo ./target [--dry-run] [--patch fix.diff] [--pr]
+audit retest --task <task-id> --finding <finding-id> --url https://api.acme.test/item/1 \
+  --vulnerable-status 500 --fixed-status 200
+audit matrix --config access-matrix.json
+audit surface plan --surface web-api --target https://api.acme.test --json
+audit context collect --program acme-cloud --dir ./target
+audit sandbox run --program acme-cloud --code 'print("ok")' --json
+audit engine preflight --program acme-cloud
+audit watch --program acme-cloud --interval 300
+audit ci --program acme-cloud --repo ./target [--fail-on-findings]
+```
+
+Task state is resumable: intents, findings, facts, hints, approvals, traces
+and budget usage are persisted per task. A program file can carry optional
+`roles`, `accounts`, `deploy`, `proxy`, `guard` and `engine` sections; the
+engine reads them when present.
+
+### Playbooks and embeddings
+
+```bash
+audit playbooks --surface api --category access-control
+audit playbooks "object ownership" --json
+audit playbooks show api-idor-sequential-object-id
+audit embed "text one" "text two" --json
+audit rerank "query text" "doc one" "doc two" --json
+```
+
 ### MergeVet API
 
 ```bash
@@ -167,6 +230,12 @@ off, and `audit providers` shows what is configured without printing values.
 | `AUDIT_BANK_SOURCE_DIR`, `AUDIT_BUG_BANK_URL`, `AUDIT_SECURITY_BANK_URL` | Pattern-bank data source for `npm run fetch-data` |
 | `AUDIT_LEDGER`, `AUDIT_PROGRAMS_DIR` | Local state locations |
 | `AUDIT_SEMGREP_BIN`, `AUDIT_NUCLEI_BIN`, `AUDIT_CHROME_PATH` | Local tool binary paths |
+| `AUDIT_STATE_DIR` | Engine state directory (default `state/`) |
+| `AUDIT_PROXY_API_KEY`, `AUDIT_PROXY_COUNTRY`, `AUDIT_PROXY_LOCATION_QUERY`, `AUDIT_PROXY_LOCATION_ID`, `AUDIT_PROXY_UPSTREAM_URL` | Residential egress proxy configuration |
+| `AUDIT_EMBED_API_KEY`, `AUDIT_EMBED_API_URL`, `AUDIT_EMBED_MODEL`, `AUDIT_RERANK_MODEL` | Optional embedding/rerank adapter |
+| `AUDIT_GITHUB_TOKEN` | Optional token for opening a pull request from a generated patch |
+| `AUDIT_TASK_BUDGET_TOKENS`, `AUDIT_TASK_BUDGET_TURNS`, `AUDIT_INTENT_BUDGET_TOKENS`, `AUDIT_INTENT_BUDGET_TURNS`, `AUDIT_WORKERS`, `AUDIT_WRAP_UP_RESERVE_TOKENS` | Task and per-intent budgets |
+| `AUDIT_GUARD_*` | Guard policy defaults (approval methods/paths, allow/deny, fail-closed) |
 | `GITHUB_TOKEN` | Optional, for repository import rate limits |
 
 No endpoint or model is bundled for the optional services: you supply the
@@ -187,14 +256,21 @@ Outcome-level view; each module is a small, dependency-free unit:
 - **Optional integrations** — web fetch, web search, sandbox, local
   scanners, and an LLM helper, each behind a small adapter configured by
   the environment variables above.
+- **Autonomous engine (`engine/`, Go standard library only)** — a shared
+  asset graph and per-task exploration graph linked by anchors; planner and
+  worker loop with leases, budgets and traces; guardrails and approval queue;
+  recording proxy with residential egress; sandbox execution; re-exploit
+  verifier, patch generator and retester; surface planners and context
+  collector; role/access matrix with TOTP; continuous watch/CI entry points.
 
 Local state is gitignored: `data/`, `programs/`, `reports/`, `imports/`,
-`recon/`, `snapshots/`, `evidence/`, `ledger.json`.
+`recon/`, `snapshots/`, `evidence/`, `state/`, `ledger.json`.
 
 ## Development
 
 ```bash
 npm test   # node --test; bank tests skip when data/ is absent
+(cd engine && go test -race ./... && go vet ./...)
 ```
 
 ## Layout
@@ -216,7 +292,11 @@ src/recon.js        subdomain, crawl, JS endpoint, and OpenAPI recon
 src/dedupe.js       duplicate detection (local corpus + web search)
 src/providers/      optional service adapters and local scanner runners
 src/cli.js          command-line entry point
-packs/              bundled pattern packs (JSONL)
+src/engine-bridge.js Node <-> engine binary bridge
+src/playbooks.js    first-party playbook loader and filters
+src/voyage.js       optional embedding/rerank adapter
+engine/             Go autonomous engine (planner/worker, graphs, proxy, sandbox, verify/fix/retest)
+packs/              bundled pattern packs and playbooks (JSONL)
 templates/          report templates
-scripts/            pattern-bank data fetch
+scripts/            pattern-bank data fetch and engine build
 ```
