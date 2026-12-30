@@ -1191,7 +1191,7 @@ async function cmdExport(positionals, values) {
     console.log(`dry-run webhook: ${result.request.method} ${result.request.url}`);
     console.log(JSON.stringify(result.request.body, null, 2));
   } else if (result.content) {
-    if (values.out) console.log(`exported: ${values.out}`);
+    if (values.out && !result.dryRun) console.log(`exported: ${values.out}`);
     else process.stdout.write(safeText(result.content));
   } else {
     console.log(`exported via webhook: HTTP ${result.status}`);
