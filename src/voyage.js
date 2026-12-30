@@ -18,9 +18,9 @@
  *     -> { model, data: [{ index, relevance_score }], usage }
  */
 
-export const DEFAULT_VOYAGE_API_URL = 'https://api.voyageai.com/v1';
-export const DEFAULT_EMBED_MODEL = 'voyage-3';
-export const DEFAULT_RERANK_MODEL = 'rerank-2';
+export const DEFAULT_VOYAGE_API_URL = 'https://ai.mongodb.com/v1';
+export const DEFAULT_EMBED_MODEL = 'voyage-code-4';
+export const DEFAULT_RERANK_MODEL = 'rerank-3-lite';
 export const DEFAULT_TIMEOUT_MS = 30000;
 
 export class VoyageError extends Error {
