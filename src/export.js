@@ -173,7 +173,8 @@ export function buildExportPayload(format, report = {}, credentials = {}) {
     return { format: name, content: `${JSON.stringify(data, null, 2)}\n` };
   }
   if (name === 'markdown') {
-    const header = data.title ? `# ${data.title}\n\n` : '';
+    const hasHeading = /^#\s+/.test(data.body.trimStart());
+    const header = data.title && !hasHeading ? `# ${data.title}\n\n` : '';
     return { format: name, content: `${header}${data.body}\n` };
   }
   const rawWebhookUrl = credentials.webhookUrl || credentials.url;
