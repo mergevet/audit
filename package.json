@@ -1,0 +1,19 @@
+{
+  "name": "@mergevet/proof",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "MergeVet proof workbench: curated Bug/Security Bank search, audit, sandbox proof-of-concept verification, reports, and ledger.",
+  "bin": {
+    "proof": "./src/cli.js"
+  },
+  "scripts": {
+    "test": "node --test",
+    "fetch-data": "bash scripts/fetch-data.sh",
+    "search": "node src/cli.js search",
+    "stats": "node src/cli.js stats"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
