@@ -1,52 +1,64 @@
 /**
- * Optional cloud provider registry. Never exposes API key values.
+ * Optional external service registry. Never exposes API key values.
+ *
+ * Each service is configured entirely by the user: an API key plus the
+ * base URL of the service they use. No endpoint is bundled.
  */
 
-import { createFirecrawlClient } from './firecrawl.js';
-import { createKeenableClient } from './keenable.js';
-import { createE2bClient } from './e2b.js';
+import { createWebFetchClient } from './web-fetch.js';
+import { createWebSearchClient } from './web-search.js';
+import { createSandboxClient } from './sandbox.js';
 
-// Keep defaults explicit here so createProviders({ env }) never lets the
-// client factories fall back to process.env when a variable is absent from the
-// supplied env object.
-const DEFAULT_FIRECRAWL_URL = 'https://api.firecrawl.dev';
-const DEFAULT_KEENABLE_URL = 'https://api.keenable.ai';
-const DEFAULT_E2B_URL = 'https://api.e2b.app';
-const DEFAULT_E2B_ENVD_URL = 'https://sandbox.e2b.app';
-const DEFAULT_E2B_TEMPLATE_ID = 'base';
+const DEFAULT_SANDBOX_TEMPLATE_ID = 'base';
 
 export function providerStatus(env = process.env) {
   return {
-    firecrawl: { configured: Boolean(env.FIRECRAWL_API_KEY), envVar: 'FIRECRAWL_API_KEY' },
-    keenable: { configured: Boolean(env.KEENABLE_API_KEY), envVar: 'KEENABLE_API_KEY' },
-    e2b: { configured: Boolean(env.E2B_API_KEY), envVar: 'E2B_API_KEY' },
+    fetch: {
+      configured: Boolean(env.AUDIT_FETCH_API_KEY && env.AUDIT_FETCH_API_URL),
+      envVar: 'AUDIT_FETCH_API_KEY + AUDIT_FETCH_API_URL',
+    },
+    search: {
+      configured: Boolean(env.AUDIT_SEARCH_API_KEY && env.AUDIT_SEARCH_API_URL),
+      envVar: 'AUDIT_SEARCH_API_KEY + AUDIT_SEARCH_API_URL',
+    },
+    sandbox: {
+      configured: Boolean(
+        env.AUDIT_SANDBOX_API_KEY && env.AUDIT_SANDBOX_API_URL && env.AUDIT_SANDBOX_RUNTIME_URL,
+      ),
+      envVar: 'AUDIT_SANDBOX_API_KEY + AUDIT_SANDBOX_API_URL + AUDIT_SANDBOX_RUNTIME_URL',
+    },
   };
 }
 
 export function createProviders({ env = process.env, fetchImpl = fetch } = {}) {
   const sourceEnv = env ?? {};
-  const firecrawl = sourceEnv.FIRECRAWL_API_KEY
-    ? createFirecrawlClient({
-      apiKey: sourceEnv.FIRECRAWL_API_KEY,
-      baseUrl: sourceEnv.FIRECRAWL_API_URL || DEFAULT_FIRECRAWL_URL,
-      fetchImpl,
-    })
-    : null;
-  const keenable = sourceEnv.KEENABLE_API_KEY
-    ? createKeenableClient({
-      apiKey: sourceEnv.KEENABLE_API_KEY,
-      baseUrl: sourceEnv.KEENABLE_API_URL || DEFAULT_KEENABLE_URL,
-      fetchImpl,
-    })
-    : null;
-  const e2b = sourceEnv.E2B_API_KEY
-    ? createE2bClient({
-      apiKey: sourceEnv.E2B_API_KEY,
-      baseUrl: sourceEnv.E2B_API_URL || DEFAULT_E2B_URL,
-      envdBaseUrl: sourceEnv.E2B_ENVD_URL || DEFAULT_E2B_ENVD_URL,
-      templateId: sourceEnv.E2B_TEMPLATE_ID || DEFAULT_E2B_TEMPLATE_ID,
-      fetchImpl,
-    })
-    : null;
-  return { firecrawl, keenable, e2b };
+  const webFetch =
+    sourceEnv.AUDIT_FETCH_API_KEY && sourceEnv.AUDIT_FETCH_API_URL
+      ? createWebFetchClient({
+          apiKey: sourceEnv.AUDIT_FETCH_API_KEY,
+          baseUrl: sourceEnv.AUDIT_FETCH_API_URL,
+          fetchImpl,
+        })
+      : null;
+  const search =
+    sourceEnv.AUDIT_SEARCH_API_KEY && sourceEnv.AUDIT_SEARCH_API_URL
+      ? createWebSearchClient({
+          apiKey: sourceEnv.AUDIT_SEARCH_API_KEY,
+          baseUrl: sourceEnv.AUDIT_SEARCH_API_URL,
+          fetchImpl,
+        })
+      : null;
+  const sandbox =
+    sourceEnv.AUDIT_SANDBOX_API_KEY &&
+    sourceEnv.AUDIT_SANDBOX_API_URL &&
+    sourceEnv.AUDIT_SANDBOX_RUNTIME_URL
+      ? createSandboxClient({
+          apiKey: sourceEnv.AUDIT_SANDBOX_API_KEY,
+          baseUrl: sourceEnv.AUDIT_SANDBOX_API_URL,
+          runtimeBaseUrl: sourceEnv.AUDIT_SANDBOX_RUNTIME_URL,
+          templateId: sourceEnv.AUDIT_SANDBOX_TEMPLATE_ID || DEFAULT_SANDBOX_TEMPLATE_ID,
+          fetchImpl,
+        })
+      : null;
+  return { fetch: webFetch, search, sandbox };
 }

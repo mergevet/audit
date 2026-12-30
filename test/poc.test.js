@@ -57,7 +57,7 @@ test('domainsFromProgram tolerates string scope entries and missing programs', (
   assert.deepEqual(domainsFromProgram({ scope: { in: 123 } }), []);
 });
 
-test('languageFromPath maps supported E2B languages and returns null otherwise', () => {
+test('languageFromPath maps supported sandbox languages and returns null otherwise', () => {
   assert.equal(languageFromPath('poc.py'), 'python');
   assert.equal(languageFromPath('/tmp/POC.PY'), 'python');
   assert.equal(languageFromPath('x.js'), 'javascript');
@@ -73,14 +73,14 @@ test('languageFromPath maps supported E2B languages and returns null otherwise',
 
 test('runPoc merges program scope and allowedDomains into egress allowlist', async () => {
   const calls = [];
-  const e2b = {
+  const sandbox = {
     async runPoC(options) {
       calls.push(options);
       return { sandboxId: 'sbx_1', stdout: 'ok\n', stderr: '', exitCode: 0 };
     },
   };
   const result = await runPoc({
-    e2b,
+    sandbox,
     code: 'print(1)',
     language: 'python',
     program: { scope: { in: ['*.Example.com', 'api.example.com'] } },
@@ -114,13 +114,13 @@ test('runPoc merges program scope and allowedDomains into egress allowlist', asy
 
 test('runPoc omits undefined optional fields and defaults language', async () => {
   let captured;
-  const e2b = {
+  const sandbox = {
     async runPoC(options) {
       captured = options;
       return { stdout: '' };
     },
   };
-  const result = await runPoc({ e2b, code: 'print(1)' });
+  const result = await runPoc({ sandbox, code: 'print(1)' });
   assert.deepEqual(captured, {
     code: 'print(1)',
     language: 'python',
@@ -135,28 +135,28 @@ test('runPoc omits undefined optional fields and defaults language', async () =>
 
 test('runPoc allowInternet true with empty domains reports internet egress', async () => {
   let captured;
-  const e2b = {
+  const sandbox = {
     async runPoC(options) {
       captured = options;
       return { stdout: 'net' };
     },
   };
-  const result = await runPoc({ e2b, code: 'print(1)', allowInternet: true });
+  const result = await runPoc({ sandbox, code: 'print(1)', allowInternet: true });
   assert.equal(captured.allowInternet, true);
   assert.deepEqual(captured.allowedDomains, []);
   assert.deepEqual(result.egress, { allowInternet: true, allowedDomains: [] });
 });
 
 test('runPoc rejects invalid explicit allowedDomains and keeps wildcard scope entries', async () => {
-  const e2b = { async runPoC() { return { stdout: '' }; } };
+  const sandbox = { async runPoC() { return { stdout: '' }; } };
   await assert.rejects(
-    () => runPoc({ e2b, code: 'print(1)', allowedDomains: ['bad host', 'https://x.test'] }),
+    () => runPoc({ sandbox, code: 'print(1)', allowedDomains: ['bad host', 'https://x.test'] }),
     /invalid egress domain\(s\): bad host, https:\/\/x\.test/,
   );
   let captured;
   const capture = { async runPoC(options) { captured = options; return { stdout: '' }; } };
   const result = await runPoc({
-    e2b: capture,
+    sandbox: capture,
     code: 'print(1)',
     program: { scope: { in: ['*.acme.test', 'api.acme.test'] } },
   });
@@ -164,28 +164,28 @@ test('runPoc rejects invalid explicit allowedDomains and keeps wildcard scope en
   assert.equal(result.egress.allowInternet, false);
 });
 
-test('runPoc requires an e2b client with runPoC()', async () => {
+test('runPoc requires a sandbox client with runPoC()', async () => {
   await assert.rejects(() => runPoc({ code: 'print(1)' }), /runPoC/);
-  await assert.rejects(() => runPoc({ e2b: {}, code: 'print(1)' }), /runPoC/);
+  await assert.rejects(() => runPoc({ sandbox: {}, code: 'print(1)' }), /runPoC/);
 });
 
-test('runPoc propagates errors from the e2b client', async () => {
-  const e2b = {
+test('runPoc propagates errors from the sandbox client', async () => {
+  const sandbox = {
     async runPoC() {
       throw new Error('sandbox exploded');
     },
   };
-  await assert.rejects(() => runPoc({ e2b, code: 'print(1)' }), /sandbox exploded/);
+  await assert.rejects(() => runPoc({ sandbox, code: 'print(1)' }), /sandbox exploded/);
 });
 
 test('runPocFile reads code, infers language and delegates to runPoc', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'proof-poc-'));
+  const dir = mkdtempSync(join(tmpdir(), 'audit-poc-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const pyFile = join(dir, 'check.py');
   writeFileSync(pyFile, 'print("poc")\n');
 
   const calls = [];
-  const e2b = {
+  const sandbox = {
     async runPoC(options) {
       calls.push(options);
       return { sandboxId: 'sbx_file', stdout: 'poc\n', exitCode: 0 };
@@ -193,7 +193,7 @@ test('runPocFile reads code, infers language and delegates to runPoc', async (t)
   };
 
   const result = await runPocFile(pyFile, {
-    e2b,
+    sandbox,
     program: { scope: { in: ['api.example.com'] } },
   });
   assert.equal(calls.length, 1);
@@ -205,7 +205,7 @@ test('runPocFile reads code, infers language and delegates to runPoc', async (t)
 });
 
 test('runPocFile honours explicit language and defaults unknown extensions to python', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'proof-poc-'));
+  const dir = mkdtempSync(join(tmpdir(), 'audit-poc-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const jsFile = join(dir, 'check.mjs');
   writeFileSync(jsFile, 'console.log(1)\n');
@@ -213,33 +213,33 @@ test('runPocFile honours explicit language and defaults unknown extensions to py
   writeFileSync(unknownFile, 'puts 1\n');
 
   const calls = [];
-  const e2b = {
+  const sandbox = {
     async runPoC(options) {
       calls.push(options);
       return {};
     },
   };
 
-  await runPocFile(jsFile, { e2b });
+  await runPocFile(jsFile, { sandbox });
   assert.equal(calls[0].language, 'javascript');
 
-  await runPocFile(jsFile, { e2b, language: 'bash' });
+  await runPocFile(jsFile, { sandbox, language: 'bash' });
   assert.equal(calls[1].language, 'bash');
 
-  await runPocFile(unknownFile, { e2b });
+  await runPocFile(unknownFile, { sandbox });
   assert.equal(calls[2].language, 'python');
 });
 
 test('runPocFile throws a clear error for missing or unreadable files', async () => {
-  const e2b = {
+  const sandbox = {
     async runPoC() {
       return {};
     },
   };
   await assert.rejects(
-    () => runPocFile('/nonexistent/path/poc.py', { e2b }),
+    () => runPocFile('/nonexistent/path/poc.py', { sandbox }),
     /failed to read PoC file/,
   );
-  await assert.rejects(() => runPocFile('', { e2b }), /requires a file path/);
+  await assert.rejects(() => runPocFile('', { sandbox }), /requires a file path/);
   await assert.rejects(() => runPocFile('/nonexistent/path/poc.py'), /failed to read PoC file/);
 });

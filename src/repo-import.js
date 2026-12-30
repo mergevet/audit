@@ -266,7 +266,7 @@ export function importRepo(input, options = {}) {
         fs.mkdirSync(path.dirname(cloneDir), { recursive: true });
       }
     } else {
-      tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-repo-'));
+      tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-repo-'));
       cloneDir = path.join(tempRoot, parsed.repo || 'repo');
     }
 

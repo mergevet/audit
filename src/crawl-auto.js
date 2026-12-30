@@ -1,8 +1,8 @@
 /**
  * Automatic crawl: try the dependency-free static crawler first and fall back
- * to Firecrawl when the static result is too thin (e.g. SPA / JS-rendered
- * sites). Firecrawl failures are fail-open: the static result is returned with
- * `firecrawlError` attached.
+ * to web-fetch when the static result is too thin (e.g. SPA / JS-rendered
+ * sites). web-fetch failures are fail-open: the static result is returned with
+ * `fetchError` attached.
  *
  * Zero runtime dependencies.
  */
@@ -19,7 +19,7 @@ function pageThreshold(value, fallback) {
 }
 
 /**
- * True when a crawl result is thin enough to warrant the Firecrawl fallback:
+ * True when a crawl result is thin enough to warrant the web-fetch fallback:
  * missing result, fewer usable pages than `minPages`, or fewer unique
  * endpoints than `minEndpoints`.
  *
@@ -88,7 +88,7 @@ function sortStrings(values) {
   return [...values].sort((a, b) => a.localeCompare(b));
 }
 
-function normalizeFirecrawlCrawl(crawlResult, { startUrl, program }) {
+function normalizeFetchCrawl(crawlResult, { startUrl, program }) {
   const inScope = makeScopePredicate(program);
   const links = new Set();
   const endpoints = new Set();
@@ -129,26 +129,26 @@ function normalizeFirecrawlCrawl(crawlResult, { startUrl, program }) {
     endpoints: sortStrings(endpoints),
     scripts: Array.isArray(crawlResult?.scripts) ? crawlResult.scripts : [],
     forms: Array.isArray(crawlResult?.forms) ? crawlResult.forms : [],
-    provider: 'firecrawl',
+    provider: 'fetch',
     fallback: true,
   };
 }
 
 /**
- * Crawl `startUrl` with the static crawler, falling back to Firecrawl when the
+ * Crawl `startUrl` with the static crawler, falling back to web-fetch when the
  * static result is thin. Always resolves to a crawl-shaped result with
- * `provider` (`'static'` | `'firecrawl'`) and `fallback` flags.
+ * `provider` (`'static'` | `'fetch'`) and `fallback` flags.
  *
  * When `program` is supplied, the start URL must be in scope (checked up front
  * with `matchScope`, matching the CLI); an out-of-scope start URL throws before
- * any network work. Firecrawl results are filtered to the program scope as
+ * any network work. web-fetch results are filtered to the program scope as
  * well.
  */
 export async function crawlAuto(
   startUrl,
   {
     crawlStatic,
-    firecrawl,
+    webFetch,
     program,
     maxPages = 50,
     maxDepth = 2,
@@ -157,7 +157,7 @@ export async function crawlAuto(
   } = {},
 ) {
   if (program != null) {
-    // Validate up front (like `recon crawl --provider firecrawl`): an
+    // Validate up front (like `recon crawl --provider fetch`): an
     // out-of-scope start URL must fail clearly instead of silently falling
     // back or returning pages for the wrong host.
     const startMatch = matchScope(program, startUrl);
@@ -175,23 +175,23 @@ export async function crawlAuto(
     return { ...staticBase, provider: 'static', fallback: false };
   }
 
-  if (!firecrawl || typeof firecrawl.crawl !== 'function') {
+  if (!webFetch || typeof webFetch.crawl !== 'function') {
     return { ...staticBase, provider: 'static', fallback: false };
   }
 
-  let firecrawlResult;
+  let fetchResult;
   try {
-    firecrawlResult = await firecrawl.crawl(startUrl, { limit: maxPages, maxDepth });
+    fetchResult = await webFetch.crawl(startUrl, { limit: maxPages, maxDepth });
   } catch (err) {
     return {
       ...staticBase,
       provider: 'static',
       fallback: false,
-      firecrawlError: err?.message || String(err),
+      fetchError: err?.message || String(err),
     };
   }
 
-  const normalized = normalizeFirecrawlCrawl(firecrawlResult, { startUrl, program });
+  const normalized = normalizeFetchCrawl(fetchResult, { startUrl, program });
   if (normalized.pages.length === 0) {
     return { ...staticBase, provider: 'static', fallback: false };
   }

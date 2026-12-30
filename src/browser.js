@@ -49,7 +49,7 @@ function tail(text, max = 800) {
 }
 
 export function findChrome() {
-  const fromEnv = process.env.CHROME_PATH;
+  const fromEnv = process.env.AUDIT_CHROME_PATH;
   if (fromEnv && fs.existsSync(fromEnv)) return fromEnv;
   for (const candidate of CHROME_CANDIDATES) {
     if (fs.existsSync(candidate)) return candidate;
@@ -96,7 +96,7 @@ export async function launchChrome({ headless = true, port = 0, timeoutMs = 1500
   const chromePath = findChrome();
   if (!chromePath) {
     throw new Error(
-      'Chrome/Chromium not found. Set CHROME_PATH or install google-chrome/chromium.',
+      'Chrome/Chromium not found. Set AUDIT_CHROME_PATH or install google-chrome/chromium.',
     );
   }
 

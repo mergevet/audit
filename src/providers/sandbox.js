@@ -1,17 +1,17 @@
 /**
- * Optional E2B adapter (cloud sandbox for live PoC execution).
+ * Optional sandbox adapter (cloud sandbox for live PoC execution).
  *
- * Verified against https://docs.e2b.dev/openapi-public.yaml (E2B API 0.1.0):
- *   Platform API: https://api.e2b.app (configurable via E2B_API_URL)
- *     Auth: X-API-Key: <E2B_API_KEY>
+ * Verified against the configured sandbox service API (sandbox API 0.1.0):
+ *   Platform API: {AUDIT_SANDBOX_API_URL}
+ *     Auth: X-API-Key: <AUDIT_SANDBOX_API_KEY>
  *     POST   /v2/sandboxes               body { templateID, timeout (seconds TTL),
  *                                              allow_internet_access, network: { allowOut },
  *                                              envVars }
- *                                        -> { sandboxID, envdAccessToken, ... }
- *     GET    /sandboxes/{sandboxID}      -> sandbox details incl. envdAccessToken
+ *                                        -> { sandboxID, runtimeAccessToken, ... }
+ *     GET    /sandboxes/{sandboxID}      -> sandbox details incl. runtimeAccessToken
  *     DELETE /sandboxes/{sandboxID}      -> kill sandbox
- *   Sandbox envd API: https://sandbox.e2b.app (configurable via E2B_ENVD_URL)
- *     Auth: X-Access-Token: <envdAccessToken> plus routing headers
+ *   Sandbox runtime API: {AUDIT_SANDBOX_RUNTIME_URL}
+ *     Auth: X-Access-Token: <runtimeAccessToken> plus routing headers
  *           E2b-Sandbox-Id and E2b-Sandbox-Port (default 49983)
  *     POST /process.Process/Start        Connect server-streaming RPC,
  *                                        Content-Type: application/connect+json,
@@ -21,45 +21,49 @@
  *                                        (1 flags byte + 4-byte BE length + payload).
  *
  * Assumptions / choices documented:
- * - The API default is https://api.e2b.app (the documented origin; api.e2b.dev also
- *   answers with the same JSON 401 shape). Override with E2B_API_URL if needed.
+ * - No endpoint is bundled: set AUDIT_SANDBOX_API_URL and
+ *   AUDIT_SANDBOX_RUNTIME_URL to the sandbox service you use.
  * - `createSandbox({ timeoutMs })` treats timeoutMs as the sandbox TTL (converted to
  *   the API's seconds field `timeout`). The HTTP request abort timeout is separate
  *   (`requestTimeoutMs`, default 30s).
- * - `runCode` and `runCommand` execute via envd Process/Start. Python runs
+ * - `runCode` and `runCommand` execute via runtime Process/Start. Python runs
  *   `python3 -c <code>`, JavaScript runs `node -e <code>`, bash runs `bash -lc`,
  *   and `runCommand` runs `bash -lc <command>`.
  * - `runCode` resolves the sandbox access token from createSandbox's response cache,
  *   or from GET /sandboxes/{id} when the sandbox was not created by this client
  *   (or pass `{ token }`).
  * - In `runPoC`, non-empty `allowedDomains` implies internet access and is sent as
- *   `network.allowOut` with `denyOut: ['0.0.0.0/0']` (E2B requires ALL_TRAFFIC in
+ *   `network.allowOut` with `denyOut: ['0.0.0.0/0']` (sandbox requires ALL_TRAFFIC in
  *   denyOut whenever allowOut is used) and `allow_internet_access: true` (the caller
  *   does not have to set allowInternet: true manually; the resulting allowInternet
  *   value is returned).
  * Zero runtime dependencies.
  */
 
-const DEFAULT_BASE_URL = 'https://api.e2b.app';
-const DEFAULT_ENVD_URL = 'https://sandbox.e2b.app';
 const DEFAULT_TIMEOUT_MS = 30000;
-const ENVD_PORT = 49983;
+const RUNTIME_PORT = 49983;
 
-export class E2bError extends Error {
+export class SandboxError extends Error {
   constructor(message, { status, body } = {}) {
     super(message);
-    this.name = 'E2bError';
+    this.name = 'SandboxError';
     this.status = status;
     this.body = body;
   }
 }
 
 export function isConfigured(env = process.env) {
-  return Boolean(env.E2B_API_KEY);
+  return Boolean(env.AUDIT_SANDBOX_API_KEY && env.AUDIT_SANDBOX_API_URL && env.AUDIT_SANDBOX_RUNTIME_URL);
 }
 
 function normalizeBaseUrl(raw) {
-  return String(raw || DEFAULT_BASE_URL).replace(/\/+$/, '');
+  const value = String(raw ?? '').replace(/\/+$/, '');
+  if (!value) {
+    throw new Error(
+      'sandbox base URL is not configured: set AUDIT_SANDBOX_API_URL and AUDIT_SANDBOX_RUNTIME_URL',
+    );
+  }
+  return value;
 }
 
 function normalizeDomains(domains) {
@@ -139,13 +143,13 @@ function interpreterFor(language, code) {
   if (lang === 'bash' || lang === 'sh' || lang === 'shell') {
     return { cmd: 'bash', args: ['-lc', source] };
   }
-  throw new Error(`Unsupported E2B runCode language: ${language}`);
+  throw new Error(`Unsupported sandbox runCode language: ${language}`);
 }
 
 // ----- Request builders (pure; exported for deterministic tests) -----
 
 export function buildCreateSandboxRequest(apiKey, baseUrl, {
-  templateId = process.env.E2B_TEMPLATE_ID || 'base',
+  templateId = process.env.AUDIT_SANDBOX_TEMPLATE_ID || 'base',
   timeoutMs = 60000,
   allowInternet = false,
   allowedDomains = [],
@@ -156,12 +160,12 @@ export function buildCreateSandboxRequest(apiKey, baseUrl, {
   const domains = normalizeDomains(allowedDomains);
   const body = {
     templateID: templateId,
-    // E2B's `timeout` is the sandbox TTL in seconds.
+    // sandbox's `timeout` is the sandbox TTL in seconds.
     timeout: Math.max(1, Math.ceil(Number(timeoutMs) / 1000)),
     allow_internet_access: Boolean(allowInternet || domains.length > 0),
   };
   if (domains.length > 0) {
-    // E2B requires ALL_TRAFFIC in denyOut whenever allowOut is set, then allows
+    // sandbox requires ALL_TRAFFIC in denyOut whenever allowOut is set, then allows
     // the listed domains through (otherwise the request fails with HTTP 400).
     body.network = { allowOut: domains, denyOut: ['0.0.0.0/0'] };
   }
@@ -197,17 +201,17 @@ export function buildRunCodeRequest(apiKey, baseUrl, sandboxId, {
   cwd,
   envs = {},
   accessToken = apiKey,
-  envdBaseUrl,
-  port = ENVD_PORT,
+  runtimeBaseUrl,
+  port = RUNTIME_PORT,
 } = {}) {
-  if (!sandboxId) throw new Error('E2B runCode requires a sandboxId');
+  if (!sandboxId) throw new Error('sandbox runCode requires a sandboxId');
   let cmd;
   let args;
   if (command !== undefined) {
     cmd = 'bash';
     args = ['-lc', String(command)];
   } else {
-    if (code === undefined) throw new Error('E2B runCode requires code');
+    if (code === undefined) throw new Error('sandbox runCode requires code');
     ({ cmd, args } = interpreterFor(language, code));
   }
 
@@ -217,7 +221,7 @@ export function buildRunCodeRequest(apiKey, baseUrl, sandboxId, {
   if (Object.keys(envVars).length > 0) processConfig.envs = envVars;
 
   const payload = { process: processConfig, stdin: false };
-  const base = normalizeBaseUrl(envdBaseUrl || process.env.E2B_ENVD_URL || DEFAULT_ENVD_URL);
+  const base = normalizeBaseUrl(runtimeBaseUrl || process.env.AUDIT_SANDBOX_RUNTIME_URL);
   const headers = {
     'Content-Type': 'application/connect+json',
     Accept: 'application/connect+json',
@@ -227,7 +231,7 @@ export function buildRunCodeRequest(apiKey, baseUrl, sandboxId, {
     'E2b-Sandbox-Port': String(port),
     'X-Access-Token': accessToken,
   };
-  // The sandbox proxy authenticates envd with X-Access-Token; also include the
+  // The sandbox proxy authenticates runtime with X-Access-Token; also include the
   // project key header when available for proxies that expect it.
   if (apiKey) headers['X-API-Key'] = apiKey;
 
@@ -243,7 +247,7 @@ export function buildRunCodeRequest(apiKey, baseUrl, sandboxId, {
 }
 
 export function buildKillSandboxRequest(apiKey, baseUrl, sandboxId, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
-  if (!sandboxId) throw new Error('E2B killSandbox requires a sandboxId');
+  if (!sandboxId) throw new Error('sandbox killSandbox requires a sandboxId');
   return {
     url: `${normalizeBaseUrl(baseUrl)}/sandboxes/${encodeURIComponent(sandboxId)}`,
     init: {
@@ -279,7 +283,7 @@ function decodeProcessOutput(frames) {
       if (payload && typeof payload === 'object' && payload.error) {
         const err = payload.error;
         const message = typeof err === 'string' ? err : (err.message ?? err.code ?? 'unknown error');
-        throw new E2bError(`E2B process stream failed: ${message}`, { status: 200, body: payload });
+        throw new SandboxError(`sandbox process stream failed: ${message}`, { status: 200, body: payload });
       }
       continue;
     }
@@ -309,23 +313,23 @@ function decodeProcessOutput(frames) {
 }
 
 /**
- * Create an E2B client. Credentials are read when the client is created
- * (defaults to process.env.E2B_API_KEY at call time); methods throw a clear
+ * Create a sandbox client. Credentials are read when the client is created
+ * (defaults to process.env.AUDIT_SANDBOX_API_KEY at call time); methods throw a clear
  * error when a key is missing.
  */
-export function createE2bClient({
-  apiKey = process.env.E2B_API_KEY,
-  baseUrl = process.env.E2B_API_URL || DEFAULT_BASE_URL,
-  envdBaseUrl = process.env.E2B_ENVD_URL || DEFAULT_ENVD_URL,
+export function createSandboxClient({
+  apiKey = process.env.AUDIT_SANDBOX_API_KEY,
+  baseUrl = process.env.AUDIT_SANDBOX_API_URL,
+  runtimeBaseUrl = process.env.AUDIT_SANDBOX_RUNTIME_URL,
   fetchImpl = fetch,
-  templateId: defaultTemplateId = process.env.E2B_TEMPLATE_ID || 'base',
+  templateId: defaultTemplateId = process.env.AUDIT_SANDBOX_TEMPLATE_ID || 'base',
 } = {}) {
-  const base = normalizeBaseUrl(baseUrl);
-  const envdBase = normalizeBaseUrl(envdBaseUrl);
+  const base = String(baseUrl ?? '').replace(/\/+$/, '');
+  const runtimeBase = String(runtimeBaseUrl ?? '').replace(/\/+$/, '');
   const sandboxes = new Map();
 
   function requireKey() {
-    if (!apiKey) throw new Error('E2B_API_KEY is not set');
+    if (!apiKey) throw new Error('AUDIT_SANDBOX_API_KEY is not set');
     return apiKey;
   }
 
@@ -334,8 +338,8 @@ export function createE2bClient({
     const parsed = parseBody(text);
     if (!res.ok) {
       const detail = detailOf(parsed, text);
-      throw new E2bError(
-        `E2B ${method} ${path} failed: ${res.status}${detail ? ` ${detail}` : ''}`,
+      throw new SandboxError(
+        `sandbox ${method} ${path} failed: ${res.status}${detail ? ` ${detail}` : ''}`,
         { status: res.status, body: parsed },
       );
     }
@@ -373,30 +377,32 @@ export function createE2bClient({
     const parsed = await readJson(res, 'POST', '/v2/sandboxes');
     const sandboxId = parsed?.sandboxID ?? parsed?.sandboxId ?? parsed?.data?.sandboxID;
     if (!sandboxId) {
-      throw new E2bError('E2B createSandbox response missing sandboxID', { status: res.status, body: parsed });
+      throw new SandboxError('sandbox createSandbox response missing sandboxID', { status: res.status, body: parsed });
     }
-    const envdAccessToken = parsed?.envdAccessToken ?? parsed?.data?.envdAccessToken;
-    if (envdAccessToken) sandboxes.set(sandboxId, { envdAccessToken });
+    const runtimeAccessToken =
+      parsed?.envdAccessToken ?? parsed?.runtimeAccessToken ?? parsed?.data?.envdAccessToken ?? parsed?.data?.runtimeAccessToken;
+    if (runtimeAccessToken) sandboxes.set(sandboxId, { runtimeAccessToken });
     return { sandboxId, raw: parsed };
   }
 
   async function resolveAccessToken(sandboxId, token) {
     if (token) return token;
     const cached = sandboxes.get(sandboxId);
-    if (cached?.envdAccessToken) return cached.envdAccessToken;
+    if (cached?.runtimeAccessToken) return cached.runtimeAccessToken;
     const parsed = await platformRequest('GET', `/sandboxes/${encodeURIComponent(sandboxId)}`);
-    const found = parsed?.envdAccessToken ?? parsed?.data?.envdAccessToken;
+    const found =
+      parsed?.envdAccessToken ?? parsed?.runtimeAccessToken ?? parsed?.data?.envdAccessToken ?? parsed?.data?.runtimeAccessToken;
     if (!found) {
-      throw new E2bError(
-        `E2B sandbox ${sandboxId} has no envdAccessToken; pass { token } to runCode`,
+      throw new SandboxError(
+        `sandbox ${sandboxId} has no runtimeAccessToken; pass { token } to runCode`,
         { status: 200, body: parsed },
       );
     }
-    sandboxes.set(sandboxId, { envdAccessToken: found });
+    sandboxes.set(sandboxId, { runtimeAccessToken: found });
     return found;
   }
 
-  async function executeProcess(sandboxId, { code, language, command, timeoutMs, cwd, envs, token, envdBaseUrl: envdOverride, port }) {
+  async function executeProcess(sandboxId, { code, language, command, timeoutMs, cwd, envs, token, runtimeBaseUrl: runtimeOverride, port }) {
     const key = requireKey();
     const accessToken = await resolveAccessToken(sandboxId, token);
     const req = buildRunCodeRequest(key, base, sandboxId, {
@@ -407,7 +413,7 @@ export function createE2bClient({
       cwd,
       envs,
       accessToken,
-      envdBaseUrl: envdOverride ?? envdBase,
+      runtimeBaseUrl: runtimeOverride ?? runtimeBase,
       port,
     });
     const res = await fetchImpl(req.url, req.init);
@@ -416,8 +422,8 @@ export function createE2bClient({
       const text = bytes.toString('utf8');
       const parsed = parseBody(text);
       const detail = detailOf(parsed, text);
-      throw new E2bError(
-        `E2B runCode in sandbox ${sandboxId} failed: ${res.status}${detail ? ` ${detail}` : ''}`,
+      throw new SandboxError(
+        `sandbox runCode in sandbox ${sandboxId} failed: ${res.status}${detail ? ` ${detail}` : ''}`,
         { status: res.status, body: parsed },
       );
     }
@@ -441,19 +447,19 @@ export function createE2bClient({
     return decodeProcessOutput(frames);
   }
 
-  async function runCode(sandboxId, { code, language = 'python', timeoutMs = DEFAULT_TIMEOUT_MS, cwd, envs, token, envdBaseUrl: envdOverride, port } = {}) {
-    if (code === undefined) throw new Error('E2B runCode requires code');
-    return executeProcess(sandboxId, { code, language, timeoutMs, cwd, envs, token, envdBaseUrl: envdOverride, port });
+  async function runCode(sandboxId, { code, language = 'python', timeoutMs = DEFAULT_TIMEOUT_MS, cwd, envs, token, runtimeBaseUrl: runtimeOverride, port } = {}) {
+    if (code === undefined) throw new Error('sandbox runCode requires code');
+    return executeProcess(sandboxId, { code, language, timeoutMs, cwd, envs, token, runtimeBaseUrl: runtimeOverride, port });
   }
 
-  async function runCommand(sandboxId, command, { timeoutMs = DEFAULT_TIMEOUT_MS, cwd, envs, token, envdBaseUrl: envdOverride, port } = {}) {
-    if (command === undefined) throw new Error('E2B runCommand requires a command');
-    return executeProcess(sandboxId, { command, timeoutMs, cwd, envs, token, envdBaseUrl: envdOverride, port });
+  async function runCommand(sandboxId, command, { timeoutMs = DEFAULT_TIMEOUT_MS, cwd, envs, token, runtimeBaseUrl: runtimeOverride, port } = {}) {
+    if (command === undefined) throw new Error('sandbox runCommand requires a command');
+    return executeProcess(sandboxId, { command, timeoutMs, cwd, envs, token, runtimeBaseUrl: runtimeOverride, port });
   }
 
   async function killSandbox(sandboxId, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
     try {
-      const key = apiKey || process.env.E2B_API_KEY;
+      const key = apiKey || process.env.AUDIT_SANDBOX_API_KEY;
       if (!key) return false;
       const req = buildKillSandboxRequest(key, base, sandboxId, { timeoutMs });
       const res = await fetchImpl(req.url, req.init);
@@ -484,7 +490,7 @@ export function createE2bClient({
     token,
     requestTimeoutMs,
   } = {}) {
-    if (code === undefined) throw new Error('E2B runPoC requires code');
+    if (code === undefined) throw new Error('sandbox runPoC requires code');
     const domains = normalizeDomains(allowedDomains);
     // Egress allowlists are only meaningful with internet access; non-empty
     // allowedDomains therefore enables internet access automatically.

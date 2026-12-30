@@ -5,12 +5,11 @@ import { SEVERITIES, scoreVector } from './cvss.js';
 
 export const DEFAULT_TEMPLATE = path.join(REPO_ROOT, 'templates', 'report.md');
 
-export const REPORT_PLATFORMS = ['markdown', 'hackerone', 'bugcrowd'];
+export const REPORT_FORMATS = ['markdown', 'export'];
 
-const PLATFORM_TEMPLATES = {
+const FORMAT_TEMPLATES = {
   markdown: DEFAULT_TEMPLATE,
-  hackerone: path.join(REPO_ROOT, 'templates', 'report-hackerone.md'),
-  bugcrowd: path.join(REPO_ROOT, 'templates', 'report-bugcrowd.md'),
+  export: path.join(REPO_ROOT, 'templates', 'report-export.md'),
 };
 
 const VALID_SEVERITY = new Set(SEVERITIES.map((s) => s.toLowerCase()));
@@ -40,11 +39,11 @@ export function loadTemplate(templatePath = DEFAULT_TEMPLATE) {
   return fs.readFileSync(templatePath, 'utf8');
 }
 
-export function templateForPlatform(platform = 'markdown') {
-  const key = String(platform ?? 'markdown').trim().toLowerCase();
-  const templatePath = PLATFORM_TEMPLATES[key];
+export function templateForFormat(format = 'markdown') {
+  const key = String(format ?? 'markdown').trim().toLowerCase();
+  const templatePath = FORMAT_TEMPLATES[key];
   if (!templatePath) {
-    throw new Error(`unsupported report platform: ${platform} (expected one of ${REPORT_PLATFORMS.join(', ')})`);
+    throw new Error(`unsupported report format: ${format} (expected one of ${REPORT_FORMATS.join(', ')})`);
   }
   return templatePath;
 }
@@ -92,8 +91,8 @@ export function renderReportFromDraft(draft, { templatePath = DEFAULT_TEMPLATE }
   return renderReport(template, draft ?? {});
 }
 
-export function renderPlatformReport(draft, platform = 'markdown', { templatePath } = {}) {
-  const fallback = templateForPlatform(platform);
+export function renderFormattedReport(draft, format = 'markdown', { templatePath } = {}) {
+  const fallback = templateForFormat(format);
   return renderReportFromDraft(draft, { templatePath: templatePath ?? fallback });
 }
 

@@ -1,10 +1,10 @@
 /**
- * Optional Keenable adapter (web search + Live Monitors).
+ * Optional web-search adapter (web search + Live Monitors).
  *
- * Verified against https://docs.keenable.ai/api-reference/openapi.json and the
- * docs at https://docs.keenable.ai/api-reference/search.md:
- *   Base URL: https://api.keenable.ai
- *   Auth:     X-API-Key: <KEENABLE_API_KEY>
+ * Verified against the configured search service API and the
+ * docs at the configured search service docs:
+ *   Base URL: {AUDIT_SEARCH_API_URL}
+ *   Auth:     X-API-Key: <AUDIT_SEARCH_API_KEY>
  *   Search:   POST /v1/search
  *             body { query, max_results (1-50), site?, published_after?, ... }
  *             response { id?, query, mode, results: [{ title, url, snippet, published_at?, acquired_at? }] }
@@ -14,7 +14,7 @@
  *             POST   /v2/monitors/{id}/trigger
  *
  * Notes:
- * - Keenable calls its recency filter `published_after` (e.g. "7d", "24h", "2026-01-01").
+ * - web-search calls its recency filter `published_after` (e.g. "7d", "24h", "2026-01-01").
  *   `freshness` is accepted as a convenience alias and sent as `published_after`;
  *   day/week/month/year map to 1d/7d/30d/1y.
  * - `site` is passed as the documented `site` parameter (not folded into query).
@@ -23,7 +23,6 @@
  * Zero runtime dependencies.
  */
 
-const DEFAULT_BASE_URL = 'https://api.keenable.ai';
 const DEFAULT_TIMEOUT_MS = 15000;
 
 const FRESHNESS_ALIASES = {
@@ -33,21 +32,23 @@ const FRESHNESS_ALIASES = {
   year: '1y',
 };
 
-export class KeenableError extends Error {
+export class WebSearchError extends Error {
   constructor(message, { status, body } = {}) {
     super(message);
-    this.name = 'KeenableError';
+    this.name = 'WebSearchError';
     this.status = status;
     this.body = body;
   }
 }
 
 export function isConfigured(env = process.env) {
-  return Boolean(env.KEENABLE_API_KEY);
+  return Boolean(env.AUDIT_SEARCH_API_KEY && env.AUDIT_SEARCH_API_URL);
 }
 
 function normalizeBaseUrl(raw) {
-  return String(raw || DEFAULT_BASE_URL).replace(/\/+$/, '');
+  const value = String(raw ?? '').replace(/\/+$/, '');
+  if (!value) throw new Error('service base URL is not configured: set AUDIT_SEARCH_API_URL');
+  return value;
 }
 
 function authHeaders(apiKey) {
@@ -103,7 +104,7 @@ function toSearchBody(query, {
   ...extra
 } = {}) {
   if (typeof query !== 'string' || !query.trim()) {
-    throw new Error('Keenable search requires a non-empty query');
+    throw new Error('web search requires a non-empty query');
   }
   const body = { query };
   if (limit !== undefined && limit !== null) body.max_results = limit;
@@ -173,7 +174,7 @@ function toMonitorPayload(query, {
   snippetMaxLength,
 } = {}) {
   if (typeof query !== 'string' || !query.trim()) {
-    throw new Error('Keenable monitor requires a non-empty query');
+    throw new Error('web-search monitor requires a non-empty query');
   }
   const search = { query };
   if (objective) search.objective = objective;
@@ -192,19 +193,19 @@ function toMonitorPayload(query, {
 }
 
 /**
- * Create a Keenable client. Credentials are read when the client is created
- * (defaults to process.env.KEENABLE_API_KEY at call time); methods throw a clear
+ * Create a web-search client. Credentials are read when the client is created
+ * (defaults to process.env.AUDIT_SEARCH_API_KEY at call time); methods throw a clear
  * error if the key is missing.
  */
-export function createKeenableClient({
-  apiKey = process.env.KEENABLE_API_KEY,
-  baseUrl = process.env.KEENABLE_API_URL || DEFAULT_BASE_URL,
+export function createWebSearchClient({
+  apiKey = process.env.AUDIT_SEARCH_API_KEY,
+  baseUrl = process.env.AUDIT_SEARCH_API_URL,
   fetchImpl = fetch,
 } = {}) {
-  const base = normalizeBaseUrl(baseUrl);
+  const base = String(baseUrl ?? '').replace(/\/+$/, '');
 
   function requireKey() {
-    if (!apiKey) throw new Error('KEENABLE_API_KEY is not set');
+    if (!apiKey) throw new Error('AUDIT_SEARCH_API_KEY is not set');
     return apiKey;
   }
 
@@ -214,8 +215,8 @@ export function createKeenableClient({
     const parsed = parseBody(text);
     if (!res.ok) {
       const detail = detailOf(parsed, text);
-      throw new KeenableError(
-        `Keenable ${method} ${path} failed: ${res.status}${detail ? ` ${detail}` : ''}`,
+      throw new WebSearchError(
+        `web-search ${method} ${path} failed: ${res.status}${detail ? ` ${detail}` : ''}`,
         { status: res.status, body: parsed },
       );
     }
@@ -251,7 +252,7 @@ export function createKeenableClient({
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const many = Array.isArray(queryOrQueries);
     const queries = many ? queryOrQueries : [queryOrQueries];
-    if (queries.length === 0) throw new Error('Keenable createMonitor requires at least one query');
+    if (queries.length === 0) throw new Error('web-search createMonitor requires at least one query');
     const payloads = queries.map((query) => toMonitorPayload(query, options));
     const body = many ? { monitors: payloads } : payloads[0];
     const req = {
@@ -292,7 +293,7 @@ export function createKeenableClient({
   }
 
   async function checkMonitor(id, { limit, order, after, before, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
-    if (!id) throw new Error('Keenable checkMonitor requires a monitor id');
+    if (!id) throw new Error('web-search checkMonitor requires a monitor id');
     const params = new URLSearchParams();
     if (limit !== undefined && limit !== null) params.set('limit', String(limit));
     if (order) params.set('order', order);
@@ -316,7 +317,7 @@ export function createKeenableClient({
   }
 
   async function triggerMonitor(id, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
-    if (!id) throw new Error('Keenable triggerMonitor requires a monitor id');
+    if (!id) throw new Error('web-search triggerMonitor requires a monitor id');
     const key = requireKey();
     const path = `/v2/monitors/${encodeURIComponent(id)}/trigger`;
     const req = {

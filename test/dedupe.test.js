@@ -4,9 +4,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  HACKERONE_GRAPHQL_URL,
-  buildHackerOneSearchQuery,
-  checkOnline,
   checkWithMergeVet,
   draftToText,
   findDuplicates,
@@ -104,7 +101,7 @@ test('normalizeEntry fills defaults and optional fields', () => {
 });
 
 test('loadCorpus reads json, wrapped json, jsonl and markdown recursively and skips junk', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'proof-dedupe-'));
+  const dir = mkdtempSync(join(tmpdir(), 'audit-dedupe-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'sub'));
   writeFileSync(join(dir, 'a.json'), JSON.stringify([
@@ -203,196 +200,6 @@ test('findDuplicates breaks score ties by id ascending and ignores low scores', 
   assert.equal(results[0].score, 1);
   assert.deepEqual(findDuplicates('password reset', [{ id: 'x', title: 'something else entirely', text: 'unrelated words here' }], { threshold: 0.99 }), []);
   assert.deepEqual(findDuplicates(DRAFT, [], {}), []);
-});
-
-test('buildHackerOneSearchQuery builds a serializable GraphQL request body', () => {
-  const body = buildHackerOneSearchQuery('ssrf webhook', 3);
-  assert.equal(typeof body.query, 'string');
-  assert.match(body.query, /search\(/);
-  assert.match(body.query, /search\(index: CompleteHacktivityReportIndex, query_string: \$query, first: \$limit\)/);
-  assert.match(body.query, /\.\.\. on HacktivityDocument/);
-  assert.match(body.query, /\b_id\b/);
-  assert.match(body.query, /\bid\b/);
-  assert.match(body.query, /\btitle\b/);
-  assert.match(body.query, /\burl\b/);
-  assert.match(body.query, /\bseverity_rating\b/);
-  assert.match(body.query, /\bdisclosed_at\b/);
-  assert.match(body.query, /\breport\s*\{/);
-  assert.match(body.query, /\bteam\s*\{/);
-  assert.match(body.query, /\bhandle\b/);
-  assert.match(body.query, /\bname\b/);
-  assert.deepEqual(body.variables, { query: 'ssrf webhook', limit: 3 });
-  const parsed = JSON.parse(JSON.stringify(body));
-  assert.equal(parsed.variables.query, 'ssrf webhook');
-  assert.deepEqual(buildHackerOneSearchQuery('x', 0).variables, { query: 'x', limit: 5 });
-  assert.deepEqual(buildHackerOneSearchQuery('x', 'bad').variables, { query: 'x', limit: 5 });
-});
-
-test('checkOnline parses edges defensively and sends a POST GraphQL request', async () => {
-  const calls = [];
-  const fetchImpl = async (url, init) => {
-    calls.push({ url, init });
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({
-        data: {
-          search: {
-            edges: [
-              { node: { id: '10', title: 'SSRF in webhook', url: 'https://hackerone.com/reports/10', severity_rating: 'high', disclosed_at: '2024-01-01T00:00:00Z' } },
-              { node: { _id: '11', title: 'XSS in profile', url_path: '/reports/11', severity: 'low' } },
-              { node: null },
-            ],
-          },
-        },
-      }),
-    };
-  };
-  const result = await checkOnline({ query: 'ssrf webhook', fetchImpl, limit: 5 });
-  assert.equal(result.ok, true);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, HACKERONE_GRAPHQL_URL);
-  assert.equal(calls[0].init.method, 'POST');
-  assert.equal(calls[0].init.headers['Content-Type'], 'application/json');
-  const sent = JSON.parse(calls[0].init.body);
-  assert.equal(sent.variables.query, 'ssrf webhook');
-  assert.equal(sent.variables.limit, 5);
-  assert.deepEqual(result.matches, [
-    { id: '10', title: 'SSRF in webhook', url: 'https://hackerone.com/reports/10', severity: 'high', disclosed_at: '2024-01-01T00:00:00Z' },
-    { id: '11', title: 'XSS in profile', url: 'https://hackerone.com/reports/11', severity: 'low' },
-  ]);
-});
-
-test('checkOnline parses HacktivityDocument nodes with nested report and team', async () => {
-  const fetchImpl = async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      data: {
-        search: {
-          edges: [
-            {
-              node: {
-                id: '200',
-                _id: '300',
-                severity_rating: 'high',
-                disclosed_at: '2024-02-02T00:00:00Z',
-                report: { title: 'SSRF in image proxy', url: 'https://hackerone.com/reports/200' },
-                team: { handle: 'acme', name: 'Acme Corp' },
-              },
-            },
-            { node: { _id: '201', report: { title: 'No report id' } } },
-          ],
-        },
-      },
-    }),
-  });
-  const result = await checkOnline({ query: 'ssrf', fetchImpl, limit: 5 });
-  assert.equal(result.ok, true);
-  assert.deepEqual(result.matches, [
-    {
-      id: '200',
-      title: 'SSRF in image proxy',
-      url: 'https://hackerone.com/reports/200',
-      severity: 'high',
-      disclosed_at: '2024-02-02T00:00:00Z',
-      team_handle: 'acme',
-      team_name: 'Acme Corp',
-    },
-    { id: '201', title: 'No report id' },
-  ]);
-});
-
-test('checkOnline accepts data.search.nodes and respects limit', async () => {
-  const fetchImpl = async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      data: {
-        search: {
-          nodes: [
-            { id: '1', title: 'One' },
-            { id: '2', title: 'Two' },
-            { id: '3', title: 'Three' },
-          ],
-        },
-      },
-    }),
-  });
-  const result = await checkOnline({ query: 'ssrf', fetchImpl, limit: 2 });
-  assert.equal(result.ok, true);
-  assert.deepEqual(result.matches.map((m) => m.id), ['1', '2']);
-  assert.deepEqual(Object.keys(result.matches[0]), ['id', 'title']);
-});
-
-test('checkOnline fails open on HTTP errors, network errors, bad JSON and odd shapes', async () => {
-  const httpError = await checkOnline({
-    query: 'ssrf',
-    fetchImpl: async () => ({ ok: false, status: 503, text: async () => 'unavailable' }),
-  });
-  assert.equal(httpError.ok, false);
-  assert.match(httpError.error, /503/);
-  assert.deepEqual(httpError.matches, []);
-
-  const networkError = await checkOnline({
-    query: 'ssrf',
-    fetchImpl: async () => {
-      throw new Error('socket hang up');
-    },
-  });
-  assert.equal(networkError.ok, false);
-  assert.match(networkError.error, /socket hang up/);
-  assert.deepEqual(networkError.matches, []);
-
-  const badJson = await checkOnline({
-    query: 'ssrf',
-    fetchImpl: async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('bad json'); } }),
-  });
-  assert.equal(badJson.ok, false);
-  assert.match(badJson.error, /bad json/);
-  assert.deepEqual(badJson.matches, []);
-
-  const oddShape = await checkOnline({
-    query: 'ssrf',
-    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ data: { search: null } }) }),
-  });
-  assert.equal(oddShape.ok, false);
-  assert.equal(oddShape.error, 'unexpected response shape');
-  assert.deepEqual(oddShape.matches, []);
-
-  const graphqlError = await checkOnline({
-    query: 'ssrf',
-    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ errors: [{ message: 'rate limited' }] }) }),
-  });
-  assert.equal(graphqlError.ok, false);
-  assert.equal(graphqlError.error, 'rate limited');
-  assert.deepEqual(graphqlError.matches, []);
-
-  const graphqlErrorWithNullSearch = await checkOnline({
-    query: 'ssrf',
-    fetchImpl: async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ data: { search: null }, errors: [{ message: 'Field search is missing required arguments' }] }),
-    }),
-  });
-  assert.equal(graphqlErrorWithNullSearch.ok, false);
-  assert.match(graphqlErrorWithNullSearch.error, /missing required arguments/);
-  assert.deepEqual(graphqlErrorWithNullSearch.matches, []);
-
-  const nullResponse = await checkOnline({ query: 'ssrf', fetchImpl: async () => null });
-  assert.equal(nullResponse.ok, false);
-  assert.deepEqual(nullResponse.matches, []);
-});
-
-test('checkOnline times out without throwing', async () => {
-  const fetchImpl = (url, { signal }) => new Promise((resolve, reject) => {
-    signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
-  });
-  const result = await checkOnline({ query: 'ssrf', fetchImpl, timeoutMs: 10 });
-  assert.equal(result.ok, false);
-  assert.match(result.error, /timed out/);
-  assert.deepEqual(result.matches, []);
 });
 
 test('checkWithMergeVet delegates to client.dedupeAdvisory', async () => {

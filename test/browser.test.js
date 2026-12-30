@@ -54,8 +54,8 @@ test('resolveScreenshotPath resolves relative paths and ignores empty values', (
 
 test('findChrome and isChromeAvailable agree', () => {
   const chromePath = findChrome();
-  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) {
-    assert.equal(chromePath, process.env.CHROME_PATH);
+  if (process.env.AUDIT_CHROME_PATH && fs.existsSync(process.env.AUDIT_CHROME_PATH)) {
+    assert.equal(chromePath, process.env.AUDIT_CHROME_PATH);
   }
   assert.equal(isChromeAvailable(), Boolean(chromePath));
   if (chromePath) {
@@ -103,7 +103,7 @@ test(
   async (t) => {
     const server = await startServer();
     const pageUrl = `http://127.0.0.1:${server.address().port}/`;
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-shot-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-shot-'));
     const screenshotPath = path.join(tmpDir, 'page.png');
     const tempDirsBefore = new Set(listChromeTempDirs());
 

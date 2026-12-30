@@ -25,7 +25,7 @@ export function normalizeBaseUrl(raw) {
  * dashboard, CLI, SDK and MCP server). No runtime dependencies.
  */
 export class MergeVetClient {
-  constructor({ baseUrl = process.env.MERGEVET_BASE_URL || 'https://mergevet.com', apiKey = process.env.MERGEVET_API_KEY || '', tenant = process.env.MERGEVET_TENANT || '' } = {}) {
+  constructor({ baseUrl = process.env.AUDIT_API_BASE_URL || 'https://mergevet.com', apiKey = process.env.AUDIT_API_KEY || '', tenant = process.env.AUDIT_API_TENANT || '' } = {}) {
     this.baseUrl = normalizeBaseUrl(baseUrl);
     this.apiKey = apiKey;
     this.tenant = tenant;

@@ -14,7 +14,7 @@ import {
 } from '../src/monitor.js';
 
 function tempFile() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-monitor-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-monitor-'));
   return { dir, file: path.join(dir, 'nested', 'assets.json') };
 }
 

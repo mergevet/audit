@@ -6,20 +6,20 @@ import { REPO_ROOT, getEntry, listCategories, loadBanks, searchBanks } from './b
 import { MergeVetClient } from './client.js';
 import { collectFiles } from './bundle.js';
 import { addProgram, getProgram, listPrograms, slugify } from './programs.js';
-import { addSubmission, exportSubmissions, listSubmissions, summarizeByProgram, summarizeLedger, updateSubmission } from './ledger.js';
-import { DEFAULT_TEMPLATE, renderPlatformReport, renderReportFromDraft, skeletonDraft, validateDraft } from './report.js';
+import { addEntry, exportEntries, listEntries, summarizeByProgram, summarizeLedger, updateEntry } from './ledger.js';
+import { DEFAULT_TEMPLATE, renderFormattedReport, renderReportFromDraft, skeletonDraft, validateDraft } from './report.js';
 import { scoreVector } from './cvss.js';
 import { importRepo } from './repo-import.js';
 import { loadProgramArg } from './runtime.js';
 import { formatEvidence, loadRequests, redactEvidenceHeaders, replayRequest, saveEvidence } from './http-replay.js';
 import { matchScope } from './scope.js';
 import { crawlSite, enumerateSubdomains, extractEndpointsFromJs, parseOpenApi } from './recon.js';
-import { checkOnline, checkOnlineKeenable, findDuplicates, loadCorpus } from './dedupe.js';
+import { checkOnlineSearch, findDuplicates, loadCorpus } from './dedupe.js';
 import { runIdorCheck } from './idor.js';
 import { runRace } from './race.js';
 import { monitorReport, updateMonitor } from './monitor.js';
-import { PLATFORMS, parseCredentialText, submitReport } from './submit.js';
-import { formatPresubmitGate, runPresubmitGate } from './presubmit.js';
+import { EXPORT_FORMATS, exportReport, parseCredentialText } from './export.js';
+import { formatPreflightGate, runPreflightGate } from './preflight.js';
 import { isChromeAvailable, visitPage } from './browser.js';
 import { createProviders, providerStatus } from './providers/index.js';
 import { isInstalled as semgrepInstalled, scanWithSemgrep } from './providers/semgrep.js';
@@ -82,7 +82,7 @@ const OPTIONS = {
   online: { type: 'boolean', default: false },
   threshold: { type: 'string' },
   input: { type: 'string' },
-  // triage / poc / submit credentials
+  // triage / poc / export credentials
   finding: { type: 'string' },
   job: { type: 'string' },
   ai: { type: 'boolean', default: false },
@@ -98,14 +98,11 @@ const OPTIONS = {
   asset: { type: 'string' },
   severity: { type: 'string' },
   status: { type: 'string' },
-  payout: { type: 'string' },
+  amount: { type: 'string' },
   report: { type: 'string' },
   format: { type: 'string' },
   'by-program': { type: 'boolean', default: false },
-  // submit / browser
-  'team-handle': { type: 'string' },
-  'structured-scope-id': { type: 'string' },
-  username: { type: 'string' },
+  // export / browser
   'webhook-url': { type: 'string' },
   'dry-run': { type: 'boolean', default: false },
   'skip-gate': { type: 'boolean', default: false },
@@ -166,15 +163,15 @@ Programs (programs/<slug>.json)
 
 Reports (templates/report*.md)
   audit report init <slug> [--program <slug>] [--out reports/<slug>.json]
-  audit report render <draft.json> [--platform markdown|hackerone|bugcrowd]
+  audit report render <draft.json> [--format markdown|export]
                              [--out reports/<slug>.md] [--template file]
 
 Ledger (ledger.json)
   audit ledger add --program <slug> --title ".." [--asset ..] [--severity High]
-                      [--status submitted] [--payout 0] [--report path] [--notes ..]
+                      [--status exported] [--amount 0] [--report path] [--notes ..]
   audit ledger add --from-report <draft.json> [--status draft] [--report path]
   audit ledger list [--status ..] [--program ..] [--json]
-  audit ledger set <id> [--status paid] [--payout 500] [--notes ..]
+  audit ledger set <id> [--status closed] [--amount 500] [--notes ..]
   audit ledger summary [--by-program] [--json]
   audit ledger export [--format csv|markdown] [--out file] [--status ..] [--program ..]
 
@@ -192,30 +189,28 @@ Import & live validation
   audit replay <file.har|curl.sh|request.json> [--program <slug>] [--out evidence.md] [--json]
   audit recon subs <domain> [--json]
   audit recon crawl <url> [--program <slug>] [--depth 2] [--max-pages 50]
-                          [--provider static|firecrawl|auto] [--out file] [--json]
+                          [--provider static|fetch|auto] [--out file] [--json]
   audit recon js <file|url> [--json]
   audit recon openapi <file> [--json]
-  audit recon search <query> [--provider keenable|firecrawl] [--top 10] [--json]
+  audit recon search <query> [--provider search|fetch] [--top 10] [--json]
   audit dedupe <draft.json|query...> [--corpus dir] [--top 5] [--threshold 0.3]
-                      [--online] [--provider auto|hackerone|keenable] [--json]
+                      [--online] [--json]
   audit idor <config.json> [--json]
   audit race <config.json> [--json]
   audit poc <script-file|code> [--lang python] [--program <slug>] [--domain a.com,b.com]
                     [--allow-internet] [--timeout 30000] [--env KEY=VALUE ..] [--env-file path ..]
                     [--out result.json] [--json]
   audit monitor <snapshot.json> <assets.json> [--json]
-  audit monitor watch <query...> [--name ..] [--top 10] [--json]   (Keenable live monitor)
+  audit monitor watch <query...> [--name ..] [--top 10] [--json]   (web-search live monitor)
   audit monitor list [--status active] [--top 50] [--json]
   audit monitor check <monitor-id> [--top 10] [--json]
   audit monitor trigger <monitor-id> [--json]
-  audit preflight <report.md|draft.json> --platform hackerone|bugcrowd|webhook
-                     [--program slug] [--team-handle ..] [--credentials-file path]
-                     [--structured-scope-id ..] [--online] [--provider auto|hackerone|keenable]
+  audit preflight <report.md|draft.json> [--program slug] [--online]
                      [--corpus dir] [--top 5] [--threshold 0.3] [--skip-checks name,...] [--json]
-  audit submit <report.md|draft.json> --platform hackerone|bugcrowd|webhook
-                  [--program slug] [--team-handle ..] [--username ..] [--token ..]
+  audit export <report.md|draft.json> [--format json|markdown|webhook]
+                  [--program slug] [--out file] [--token ..]
                   [--credentials-file path] [--webhook-url ..] [--dry-run] [--force] [--skip-gate] [--json]
-                  (runs pre-submit gate: cleanliness, scope, dedupe, H1 eligibility)
+                  (runs the preflight gate first: cleanliness, scope, dedupe)
   audit browser <url> [--screenshot shot.png] [--json]
   audit providers [--json]
   audit semgrep <dir> [--config p/security-audit,path] [--severity high] [--exclude pat]
@@ -223,11 +218,11 @@ Import & live validation
                          [--bin path] [--out file] [--json]
   audit nuclei <url...|targets.txt> [--program slug] [--templates path,...] [--severity high,critical]
                   [--tags ..] [--exclude-tags ..] [--rate 5] [--concurrency 25] [--timeout-sec 10]
-                  [--timeout 180000] [--retries 0] [--header "X-Proof-Research: sierabl"] [--max-findings 100]
+                  [--timeout 180000] [--retries 0] [--header "X-Audit-Research: researcher"] [--max-findings 100]
                   [--bin path] [--out file] [--json]
   audit ai <prompt...> [--system ".."] [--max-tokens 2048] [--temperature 0.2] [--json]
 
-MergeVet API (MERGEVET_BASE_URL, MERGEVET_API_KEY)
+MergeVet API (AUDIT_API_BASE_URL, AUDIT_API_KEY)
   audit api health|banks [--json]
   audit pr <github-pr-url | diff-file> [--no-wait] [--timeout ms] [--json]
   audit audit <dir|github-url> [--repo name] [--ecosystem auto] [--ref ..] [--exclude data,runbooks] [--json]
@@ -288,7 +283,7 @@ function printSearchResults(results) {
 
 function cmdScan(positionals, values) {
   const target = positionals[1];
-  if (!target) fail('usage: proof scan <dir|file> [--lang go] [--category xss] [--bank bug|security|pack] [--top 25] [--min-score 0.25]');
+  if (!target) fail('usage: audit scan <dir|file> [--lang go] [--category xss] [--bank bug|security|pack] [--top 25] [--min-score 0.25]');
   if (!fs.existsSync(target)) fail(`path not found: ${target}`);
   const excludeDirs = String(values.exclude ?? '').split(',').map((d) => d.trim()).filter(Boolean);
   const result = scanRepo(target, {
@@ -327,7 +322,7 @@ function printEntry(entry) {
 
 function cmdSearch(positionals, values) {
   const query = positionals.slice(1).join(' ').trim();
-  if (!query) fail('usage: proof search <query...> [--bank .] [--lang .] [--category .] [--top 10]');
+  if (!query) fail('usage: audit search <query...> [--bank .] [--lang .] [--category .] [--top 10]');
   const banks = loadBanks();
   if (banks.entries.length === 0) fail('bank data not found in data/. Run: npm run fetch-data');
   const results = searchBanks(banks, query, {
@@ -346,7 +341,7 @@ function cmdSearch(positionals, values) {
 
 function cmdShow(positionals, values) {
   const id = positionals[1];
-  if (!id) fail('usage: proof show <pattern-id>');
+  if (!id) fail('usage: audit show <pattern-id>');
   const banks = loadBanks();
   const entry = getEntry(banks, id);
   if (!entry) fail(`pattern not found: ${id}`);
@@ -382,7 +377,7 @@ function cmdStats(values) {
 
 function cmdCvss(positionals, values) {
   const vector = positionals.slice(1).join(' ').trim();
-  if (!vector) fail('usage: proof cvss <CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H>');
+  if (!vector) fail('usage: audit cvss <CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H>');
   const result = scoreVector(vector);
   if (values.json) console.log(JSON.stringify(result, null, 2));
   else console.log(`${result.baseScore} ${result.severity}  (${result.vector})`);
@@ -392,7 +387,7 @@ function cmdProgram(positionals, values) {
   const sub = positionals[1];
   if (sub === 'add') {
     const slug = positionals[2];
-    if (!slug) fail('usage: proof program add <slug> [--name ..] [--platform ..] [--url ..] [--scope-in ..] [--scope-out ..]');
+    if (!slug) fail('usage: audit program add <slug> [--name ..] [--platform ..] [--url ..] [--scope-in ..] [--scope-out ..]');
     const program = addProgram(slug, {
       name: values.name,
       platform: values.platform,
@@ -410,7 +405,7 @@ function cmdProgram(positionals, values) {
       return;
     }
     if (programs.length === 0) {
-      console.log('No programs yet. Add one: proof program add <slug> --name ".." --url ..');
+      console.log('No programs yet. Add one: audit program add <slug> --name ".." --url ..');
       return;
     }
     for (const p of programs) {
@@ -418,12 +413,12 @@ function cmdProgram(positionals, values) {
     }
   } else if (sub === 'show') {
     const slug = positionals[2];
-    if (!slug) fail('usage: proof program show <slug>');
+    if (!slug) fail('usage: audit program show <slug>');
     const program = getProgram(slug);
     if (!program) fail(`program not found: ${slug}`);
     console.log(JSON.stringify(program, null, 2));
   } else {
-    fail('usage: proof program add|list|show ...');
+    fail('usage: audit program add|list|show ...');
   }
 }
 
@@ -431,12 +426,12 @@ function cmdReport(positionals, values) {
   const sub = positionals[1];
   if (sub === 'from-audit') {
     const target = positionals[2] ?? values.job;
-    if (!target) fail('usage: proof report from-audit <audit-job-id|audit.json> [--finding <id|index>] [--program slug] [--out reports/<slug>.json] [--ai] [--ledger]');
+    if (!target) fail('usage: audit report from-audit <audit-job-id|audit.json> [--finding <id|index>] [--program slug] [--out reports/<slug>.json] [--ai] [--ledger]');
     return runTriage(target, values);
   }
   if (sub === 'init') {
     const rawSlug = positionals[2];
-    if (!rawSlug) fail('usage: proof report init <slug> [--program <slug>] [--out reports/<slug>.json]');
+    if (!rawSlug) fail('usage: audit report init <slug> [--program <slug>] [--out reports/<slug>.json]');
     const slug = slugify(rawSlug) || 'report-slug';
     const out = values.out ?? path.join(REPO_ROOT, 'reports', `${slug}.json`);
     if (fs.existsSync(out) && !values.force) fail(`draft already exists: ${out} (use --force to overwrite)`);
@@ -446,14 +441,14 @@ function cmdReport(positionals, values) {
     console.log(`created: ${out}`);
   } else if (sub === 'render') {
     const draftFile = positionals[2];
-    if (!draftFile) fail('usage: proof report render <draft.json> [--platform markdown|hackerone|bugcrowd] [--out report.md] [--template file]');
+    if (!draftFile) fail('usage: audit report render <draft.json> [--format markdown|export] [--out report.md] [--template file]');
     const draft = readJsonFile(draftFile);
     const warnings = validateDraft(draft);
     for (const warning of warnings) console.error(`warning: ${warning}`);
-    const platform = values.platform ?? 'markdown';
+    const format = values.format ?? 'markdown';
     const markdown = values.template
       ? renderReportFromDraft(draft, { templatePath: values.template })
-      : renderPlatformReport(draft, platform);
+      : renderFormattedReport(draft, format);
     if (values.out) {
       fs.mkdirSync(path.dirname(path.resolve(values.out)), { recursive: true });
       fs.writeFileSync(values.out, markdown);
@@ -462,7 +457,7 @@ function cmdReport(positionals, values) {
       process.stdout.write(safeText(markdown));
     }
   } else {
-    fail('usage: proof report init|render ...');
+    fail('usage: audit report init|render ...');
   }
 }
 
@@ -476,38 +471,38 @@ function cmdLedger(positionals, values) {
     } else {
       input = {};
     }
-    for (const key of ['program', 'title', 'asset', 'severity', 'status', 'payout', 'report', 'notes']) {
+    for (const key of ['program', 'title', 'asset', 'severity', 'status', 'amount', 'report', 'notes']) {
       if (values[key] !== undefined) input[key] = values[key];
     }
-    const entry = addSubmission(input);
+    const entry = addEntry(input);
     console.log(`added ${entry.id} (${entry.program} · ${entry.status})`);
   } else if (sub === 'list') {
-    const rows = listSubmissions({ status: values.status, program: values.program });
+    const rows = listEntries({ status: values.status, program: values.program });
     if (values.json) {
       console.log(JSON.stringify(rows, null, 2));
       return;
     }
     if (rows.length === 0) {
-      console.log('No submissions.');
+      console.log('No ledger entries.');
       return;
     }
     for (const s of rows) {
-      console.log(`${s.id}  ${(s.status || '').padEnd(10)} ${(s.severity || '-').padEnd(8)} $${String(s.payout_usd ?? 0).padEnd(6)} ${s.program.padEnd(16)} ${s.title}`);
+      console.log(`${s.id}  ${(s.status || '').padEnd(10)} ${(s.severity || '-').padEnd(8)} $${String(s.amount_usd ?? 0).padEnd(6)} ${s.program.padEnd(16)} ${s.title}`);
     }
   } else if (sub === 'set') {
     const id = positionals[2];
-    if (!id) fail('usage: proof ledger set <id> [--status ..] [--payout ..] [--notes ..]');
+    if (!id) fail('usage: audit ledger set <id> [--status ..] [--amount ..] [--notes ..]');
     const patch = {};
-    for (const key of ['status', 'payout', 'notes', 'report', 'severity', 'asset']) {
+    for (const key of ['status', 'amount', 'notes', 'report', 'severity', 'asset']) {
       if (values[key] !== undefined) patch[key] = values[key];
     }
-    const entry = updateSubmission(id, patch);
-    console.log(`updated ${entry.id} (${entry.status}, $${entry.payout_usd})`);
+    const entry = updateEntry(id, patch);
+    console.log(`updated ${entry.id} (${entry.status}, $${entry.amount_usd})`);
   } else if (sub === 'summary') {
     const summary = values['by-program'] ? summarizeByProgram() : summarizeLedger();
     console.log(JSON.stringify(summary, null, 2));
   } else if (sub === 'export') {
-    const text = exportSubmissions({ format: values.format ?? 'csv', status: values.status, program: values.program });
+    const text = exportEntries({ format: values.format ?? 'csv', status: values.status, program: values.program });
     if (values.out) {
       fs.mkdirSync(path.dirname(path.resolve(values.out)), { recursive: true });
       fs.writeFileSync(values.out, text);
@@ -517,13 +512,13 @@ function cmdLedger(positionals, values) {
       process.stdout.write(outputText.endsWith('\n') ? outputText : `${outputText}\n`);
     }
   } else {
-    fail('usage: proof ledger add|list|set|summary|export ...');
+    fail('usage: audit ledger add|list|set|summary|export ...');
   }
 }
 
 async function cmdImport(positionals, values) {
   const target = positionals[1];
-  if (!target) fail('usage: proof import <github-url|dir> [--ref main] [--dest dir] [--out bundle.json]');
+  if (!target) fail('usage: audit import <github-url|dir> [--ref main] [--dest dir] [--out bundle.json]');
   const result = await importRepo(target, {
     ref: values.ref,
     dest: values.dest,
@@ -547,7 +542,7 @@ async function cmdImport(positionals, values) {
 function cmdScope(positionals, values) {
   const programArg = positionals[1];
   const url = positionals[2];
-  if (!programArg || !url) fail('usage: proof scope <program-slug|program.json> <url>');
+  if (!programArg || !url) fail('usage: audit scope <program-slug|program.json> <url>');
   const program = loadProgramArg(programArg);
   const match = matchScope(program, url);
   if (values.json) console.log(JSON.stringify(match, null, 2));
@@ -574,7 +569,7 @@ function formatReplayError(result) {
 
 async function cmdReplay(positionals, values) {
   const file = positionals[1];
-  if (!file) fail('usage: proof replay <file.har|curl.sh|request.json> [--program <slug>] [--out evidence.md]');
+  if (!file) fail('usage: audit replay <file.har|curl.sh|request.json> [--program <slug>] [--out evidence.md]');
   const program = values.program ? loadProgramArg(values.program) : null;
   const requests = loadRequests(file);
   if (requests.length === 0) fail(`no requests found in ${file}`);
@@ -605,9 +600,9 @@ async function cmdReplay(positionals, values) {
   if (failed > 0) process.exitCode = 1;
 }
 
-// Restrict a Firecrawl crawl result to the program's in-scope hosts and derive
+// Restrict a web-fetch crawl result to the program's in-scope hosts and derive
 // endpoints from the surviving page/link URLs.
-function scopeFirecrawlCrawl(result, program) {
+function scopeFetchCrawl(result, program) {
   const inScope = (url) => {
     try {
       return matchScope(program, url).inScope;
@@ -655,33 +650,33 @@ async function cmdRecon(positionals, values) {
   const sub = positionals[1];
   const target = positionals[2];
   if (sub === 'subs') {
-    if (!target) fail('usage: proof recon subs <domain> [--json]');
+    if (!target) fail('usage: audit recon subs <domain> [--json]');
     const result = await enumerateSubdomains(target);
     if (values.json) console.log(JSON.stringify(result, null, 2));
     else console.log(result.subdomains.join('\n') || '(no subdomains found)');
     return;
   }
   if (sub === 'crawl') {
-    if (!target) fail('usage: proof recon crawl <url> [--program <slug>] [--depth 2] [--max-pages 50] [--provider static|firecrawl]');
+    if (!target) fail('usage: audit recon crawl <url> [--program <slug>] [--depth 2] [--max-pages 50] [--provider static|fetch]');
     const maxPages = parseNumber(values['max-pages'], 50, '--max-pages');
     const maxDepth = parseNumber(values.depth, 2, '--depth');
     const provider = values.provider ?? 'static';
     const program = values.program ? loadProgramArg(values.program) : undefined;
     let result;
-    if (provider === 'firecrawl') {
+    if (provider === 'fetch') {
       const providers = loadProviders(values);
-      if (!providers.firecrawl) fail('Firecrawl is not configured (FIRECRAWL_API_KEY)');
+      if (!providers.fetch) fail('web fetch is not configured (AUDIT_FETCH_API_KEY + AUDIT_FETCH_API_URL)');
       if (program) {
         const startMatch = matchScope(program, target);
         if (!startMatch.inScope) fail(`start URL is out of scope: ${startMatch.host} (${startMatch.reason})`);
       }
-      result = await providers.firecrawl.crawl(target, { limit: maxPages, maxDepth });
-      if (program) result = scopeFirecrawlCrawl(result, program);
+      result = await providers.fetch.crawl(target, { limit: maxPages, maxDepth });
+      if (program) result = scopeFetchCrawl(result, program);
     } else if (provider === 'auto') {
       const providers = loadProviders(values);
       result = await crawlAuto(target, {
         crawlStatic: (url, options) => crawlSite(url, options),
-        firecrawl: providers.firecrawl,
+        webFetch: providers.fetch,
         program,
         maxPages,
         maxDepth,
@@ -694,7 +689,7 @@ async function cmdRecon(positionals, values) {
       fs.writeFileSync(values.out, JSON.stringify(result, null, 2));
     }
     if (values.json) console.log(JSON.stringify(result, null, 2));
-    else if (provider === 'firecrawl' || result.provider === 'firecrawl') {
+    else if (provider === 'fetch' || result.provider === 'fetch') {
       console.log(`provider: ${result.provider ?? provider}${result.fallback ? ' (fallback from static)' : ''}`);
       console.log(`pages: ${result.pages?.length ?? 0}`);
       for (const page of result.pages ?? []) console.log(`  ${page.url ?? page.finalUrl ?? ''}`);
@@ -703,14 +698,14 @@ async function cmdRecon(positionals, values) {
         for (const ep of (result.endpoints ?? []).slice(0, 50)) console.log(`  ${ep}`);
       }
     } else {
-      if (result.provider) console.log(`provider: ${result.provider}${result.firecrawlError ? ` (firecrawl error: ${result.firecrawlError})` : ''}`);
+      if (result.provider) console.log(`provider: ${result.provider}${result.fetchError ? ` (fetch error: ${result.fetchError})` : ''}`);
       console.log(`pages: ${result.pages.length}, scripts: ${result.scripts.length}, forms: ${result.forms.length}, endpoints: ${result.endpoints.length}`);
       for (const ep of result.endpoints.slice(0, 50)) console.log(`  ${ep}`);
     }
     return;
   }
   if (sub === 'js') {
-    if (!target) fail('usage: proof recon js <file|url> [--json]');
+    if (!target) fail('usage: audit recon js <file|url> [--json]');
     let text;
     if (/^https?:\/\//i.test(target)) {
       const res = await fetch(target);
@@ -729,7 +724,7 @@ async function cmdRecon(positionals, values) {
     return;
   }
   if (sub === 'openapi') {
-    if (!target) fail('usage: proof recon openapi <file> [--json]');
+    if (!target) fail('usage: audit recon openapi <file> [--json]');
     const result = parseOpenApi(readJsonFileOrText(target));
     if (values.json) console.log(JSON.stringify(result, null, 2));
     else {
@@ -740,13 +735,13 @@ async function cmdRecon(positionals, values) {
   }
   if (sub === 'search') {
     const query = positionals.slice(2).join(' ').trim();
-    if (!query) fail('usage: proof recon search <query> [--provider keenable|firecrawl] [--top 10]');
+    if (!query) fail('usage: audit recon search <query> [--provider search|fetch] [--top 10]');
     const providers = loadProviders(values);
     const limit = parseNumber(values.top, 10, '--top');
-    const provider = values.provider ?? (providers.keenable ? 'keenable' : 'firecrawl');
+    const provider = values.provider ?? (providers.search ? 'search' : 'fetch');
     let result;
-    if (provider === 'keenable' && providers.keenable) result = await providers.keenable.search(query, { limit });
-    else if (provider === 'firecrawl' && providers.firecrawl) result = await providers.firecrawl.search(query, { limit });
+    if (provider === 'search' && providers.search) result = await providers.search.search(query, { limit });
+    else if (provider === 'fetch' && providers.fetch) result = await providers.fetch.search(query, { limit });
     else fail(`search provider not configured: ${provider}`);
     if (values.json) console.log(JSON.stringify(result, null, 2));
     else {
@@ -756,7 +751,7 @@ async function cmdRecon(positionals, values) {
     }
     return;
   }
-  fail('usage: proof recon subs|crawl|js|openapi|search ...');
+  fail('usage: audit recon subs|crawl|js|openapi|search ...');
 }
 
 function readJsonFileOrText(file) {
@@ -770,7 +765,7 @@ function readJsonFileOrText(file) {
 
 async function cmdDedupe(positionals, values) {
   const input = positionals[1];
-  if (!input) fail('usage: proof dedupe <draft.json|query...> [--corpus dir] [--online] [--top 5] [--threshold 0.3]');
+  if (!input) fail('usage: audit dedupe <draft.json|query...> [--corpus dir] [--online] [--top 5] [--threshold 0.3]');
   let query;
   if (fs.existsSync(input) && !fs.statSync(input).isDirectory()) {
     if (input.endsWith('.json')) query = readJsonFile(input);
@@ -794,35 +789,20 @@ async function cmdDedupe(positionals, values) {
   const output = { matches: matches.map((m) => ({ score: m.score, id: m.entry.id, title: m.entry.title, program: m.entry.program ?? null, asset: m.entry.asset ?? null })) };
   if (values.online) {
     const text = typeof query === 'string' ? query : [query.title, query.summary, query.impact].filter(Boolean).join(' ');
-    const provider = values.provider ?? 'auto';
-    if (!['auto', 'hackerone', 'keenable'].includes(provider)) fail(`unknown online provider: ${provider} (expected auto, hackerone, keenable)`);
     const limit = parseNumber(values.top, 5, '--top');
-    if (provider === 'hackerone' || provider === 'auto') {
-      output.online = await checkOnline({ query: text, limit });
-    }
-    if (provider === 'keenable' || provider === 'auto') {
-      const providers = loadProviders(values);
-      output.onlineKeenable = await checkOnlineKeenable({ query: text, keenable: providers.keenable, limit });
-    }
+    const providers = loadProviders(values);
+    output.onlineSearch = await checkOnlineSearch({ query: text, search: providers.search, limit });
   }
   if (values.json) console.log(JSON.stringify(output, null, 2));
   else {
     if (matches.length === 0) console.log('No duplicate candidates in local corpus.');
     for (const m of matches) console.log(`${m.score.toFixed(3)}  ${m.entry.id}  ${m.entry.title}`);
-    if (output.online) {
-      if (output.online.ok) {
-        console.log(`online matches (hackerone): ${output.online.matches.length}`);
-        for (const m of output.online.matches) console.log(`  ${m.title ?? ''} ${m.url ?? ''}`);
+    if (output.onlineSearch) {
+      if (output.onlineSearch.ok) {
+        console.log(`online matches (web search): ${output.onlineSearch.matches.length}`);
+        for (const m of output.onlineSearch.matches) console.log(`  ${m.title ?? ''} ${m.url ?? ''}`);
       } else {
-        console.log(`online check (hackerone) unavailable: ${output.online.error ?? 'unknown error'}`);
-      }
-    }
-    if (output.onlineKeenable) {
-      if (output.onlineKeenable.ok) {
-        console.log(`online matches (keenable): ${output.onlineKeenable.matches.length}`);
-        for (const m of output.onlineKeenable.matches) console.log(`  ${m.title ?? ''} ${m.url ?? ''}`);
-      } else {
-        console.log(`online check (keenable) unavailable: ${output.onlineKeenable.error ?? 'unknown error'}`);
+        console.log(`online check (web search) unavailable: ${output.onlineSearch.error ?? 'unknown error'}`);
       }
     }
   }
@@ -830,7 +810,7 @@ async function cmdDedupe(positionals, values) {
 
 async function cmdIdor(positionals, values) {
   const file = positionals[1];
-  if (!file) fail('usage: proof idor <config.json>');
+  if (!file) fail('usage: audit idor <config.json>');
   const config = readJsonFile(file);
   const result = await runIdorCheck(config);
   if (values.json) console.log(JSON.stringify(result, null, 2));
@@ -843,7 +823,7 @@ async function cmdIdor(positionals, values) {
 
 async function cmdRace(positionals, values) {
   const file = positionals[1];
-  if (!file) fail('usage: proof race <config.json>');
+  if (!file) fail('usage: audit race <config.json>');
   const config = readJsonFile(file);
   const result = await runRace(config);
   if (values.json) console.log(JSON.stringify(result, null, 2));
@@ -857,11 +837,11 @@ async function cmdMonitor(positionals, values) {
   const sub = positionals[1];
   if (['watch', 'list', 'check', 'trigger'].includes(sub)) {
     const providers = loadProviders(values);
-    if (!providers.keenable) fail('Keenable is not configured (KEENABLE_API_KEY)');
+    if (!providers.search) fail('web search is not configured (AUDIT_SEARCH_API_KEY + AUDIT_SEARCH_API_URL)');
     if (sub === 'watch') {
       const query = positionals.slice(2).join(' ').trim();
-      if (!query) fail('usage: proof monitor watch <query...> [--name ..] [--top 10]');
-      const result = await providers.keenable.liveMonitor(query, {
+      if (!query) fail('usage: audit monitor watch <query...> [--name ..] [--top 10]');
+      const result = await providers.search.liveMonitor(query, {
         name: values.name,
         limit: values.top !== undefined ? parseNumber(values.top, 10, '--top') : undefined,
       });
@@ -870,7 +850,7 @@ async function cmdMonitor(positionals, values) {
       return;
     }
     if (sub === 'list') {
-      const result = await providers.keenable.listMonitors({
+      const result = await providers.search.listMonitors({
         status: values.status,
         limit: values.top !== undefined ? parseNumber(values.top, 10, '--top') : undefined,
       });
@@ -885,8 +865,8 @@ async function cmdMonitor(positionals, values) {
     }
     if (sub === 'check') {
       const id = positionals[2];
-      if (!id) fail('usage: proof monitor check <monitor-id> [--top 10]');
-      const result = await providers.keenable.checkMonitor(id, {
+      if (!id) fail('usage: audit monitor check <monitor-id> [--top 10]');
+      const result = await providers.search.checkMonitor(id, {
         limit: values.top !== undefined ? parseNumber(values.top, 10, '--top') : undefined,
       });
       if (values.json) console.log(JSON.stringify(result, null, 2));
@@ -901,15 +881,15 @@ async function cmdMonitor(positionals, values) {
     }
     if (sub === 'trigger') {
       const id = positionals[2];
-      if (!id) fail('usage: proof monitor trigger <monitor-id>');
-      const result = await providers.keenable.triggerMonitor(id);
+      if (!id) fail('usage: audit monitor trigger <monitor-id>');
+      const result = await providers.search.triggerMonitor(id);
       console.log(JSON.stringify(result, null, 2));
       return;
     }
   }
   const snapshotFile = positionals[1];
   const assetsFile = values.input ?? positionals[2];
-  if (!snapshotFile || !assetsFile) fail('usage: proof monitor <snapshot.json> <assets.json> | watch|list|check|trigger ...');
+  if (!snapshotFile || !assetsFile) fail('usage: audit monitor <snapshot.json> <assets.json> | watch|list|check|trigger ...');
   const next = readJsonFile(assetsFile);
   const diff = updateMonitor(snapshotFile, next);
   if (values.json) console.log(JSON.stringify(diff, null, 2));
@@ -977,38 +957,20 @@ function resolvePocEnv(values) {
   return env;
 }
 
-function resolveSubmitCredentials(platform, values) {
+function resolveExportCredentials(values) {
   let parsed = {};
   if (values['credentials-file']) {
     if (!fs.existsSync(values['credentials-file'])) fail(`credentials file not found: ${values['credentials-file']}`);
-    parsed = parseCredentialText(platform, fs.readFileSync(values['credentials-file'], 'utf8')) ?? {};
+    parsed = parseCredentialText(fs.readFileSync(values['credentials-file'], 'utf8')) ?? {};
   }
-  if (platform === 'hackerone') {
-    return {
-      ...parsed,
-      username: values.username ?? parsed.username ?? process.env.HACKERONE_API_USERNAME,
-      token: values.token ?? parsed.token ?? process.env.HACKERONE_API_TOKEN,
-      teamHandle: values['team-handle'] ?? parsed.teamHandle ?? process.env.HACKERONE_TEAM_HANDLE,
-      structuredScopeId: values['structured-scope-id'] ?? parsed.structuredScopeId,
-    };
-  }
-  if (platform === 'bugcrowd') {
-    return {
-      ...parsed,
-      token: values.token ?? parsed.token ?? process.env.BUGCROWD_API_TOKEN,
-    };
-  }
-  if (platform === 'webhook') {
-    return {
-      ...parsed,
-      webhookUrl: values['webhook-url'] ?? parsed.webhookUrl ?? process.env.AUDIT_WEBHOOK_URL,
-      token: values.token ?? parsed.token ?? process.env.PROOF_WEBHOOK_TOKEN,
-    };
-  }
-  return {};
+  return {
+    ...parsed,
+    webhookUrl: values['webhook-url'] ?? parsed.webhookUrl ?? process.env.AUDIT_EXPORT_WEBHOOK_URL,
+    token: values.token ?? parsed.token ?? process.env.AUDIT_EXPORT_WEBHOOK_TOKEN,
+  };
 }
 
-function loadReportForPlatform(file, platform, values = {}) {
+function loadReportForExport(file, values = {}) {
   const raw = fs.readFileSync(file, 'utf8');
   if (file.endsWith('.json')) {
     let draft;
@@ -1022,7 +984,7 @@ function loadReportForPlatform(file, platform, values = {}) {
     return {
       ...draft,
       program,
-      body: renderPlatformReport({ ...draft, program }, platform === 'webhook' ? 'markdown' : platform),
+      body: renderFormattedReport({ ...draft, program }, 'export'),
     };
   }
   const impact = extractMarkdownSection(raw, 'Impact');
@@ -1042,29 +1004,16 @@ function loadProgramForGate(values, report) {
   try {
     return loadProgramArg(ref);
   } catch {
-    // Submit also accepts an unsaved program handle (the team handle string).
+    // A report may name a program that has no saved scope file; the scope
+    // check then skips instead of failing the whole gate.
     return undefined;
   }
 }
 
-function withHackerOneTeamHandle(credentials, program) {
-  if (credentials.teamHandle || !program?.url) return credentials;
-  try {
-    const parsed = new URL(program.url);
-    if (!/(^|\.)hackerone\.com$/i.test(parsed.hostname)) return credentials;
-    const handle = parsed.pathname.split('/').filter(Boolean)[0];
-    if (handle) return { ...credentials, teamHandle: handle };
-  } catch {
-    // Ignore malformed program URLs; the caller can still pass --team-handle.
-  }
-  return credentials;
-}
-
-function prepareSubmitContext(file, platform, values) {
-  const report = loadReportForPlatform(file, platform, values);
+function prepareExportContext(file, values) {
+  const report = loadReportForExport(file, values);
   const program = loadProgramForGate(values, report);
-  let credentials = resolveSubmitCredentials(platform, values);
-  if (platform === 'hackerone') credentials = withHackerOneTeamHandle(credentials, program);
+  const credentials = resolveExportCredentials(values);
   return { report, program, credentials };
 }
 
@@ -1138,18 +1087,15 @@ function loadGateCorpus(values, reportFile, report) {
   });
 }
 
-async function evaluatePresubmitGate({ file, report, platform, values, credentials, program }) {
+async function evaluatePreflightGate({ file, report, values, program }) {
   const skip = splitCheckNames(values['skip-checks']);
   const providers = values.online ? loadProviders(values) : {};
-  return runPresubmitGate({
-    platform,
+  return runPreflightGate({
     report,
-    credentials,
     program,
     corpus: skip.includes('duplicates') ? [] : loadGateCorpus(values, file, report),
     online: Boolean(values.online) && !skip.includes('duplicates'),
-    provider: values.provider ?? 'auto',
-    keenable: providers.keenable,
+    search: providers.search,
     limit: parseNumber(values.top, 5, '--top'),
     threshold: parseNumber(values.threshold, 0.3, '--threshold'),
     skip,
@@ -1157,9 +1103,9 @@ async function evaluatePresubmitGate({ file, report, platform, values, credentia
 }
 
 function printGateSummary(gate, { forced = false } = {}) {
-  const header = `pre-submit gate: ${gate.ok ? 'PASS' : forced ? 'PASS (forced)' : 'FAIL'} (${gate.summary.pass} pass, ${gate.summary.warn} warn, ${gate.summary.fail} fail, ${gate.summary.skip} skip)`;
+  const header = `preflight gate: ${gate.ok ? 'PASS' : forced ? 'PASS (forced)' : 'FAIL'} (${gate.summary.pass} pass, ${gate.summary.warn} warn, ${gate.summary.fail} fail, ${gate.summary.skip} skip)`;
   if (!gate.ok || gate.summary.warn > 0) {
-    const lines = formatPresubmitGate(gate).split('\n');
+    const lines = formatPreflightGate(gate).split('\n');
     lines[0] = header;
     console.log(lines.join('\n'));
     return;
@@ -1169,14 +1115,14 @@ function printGateSummary(gate, { forced = false } = {}) {
 
 async function cmdPoc(positionals, values) {
   const target = positionals[1];
-  if (!target) fail('usage: proof poc <script-file|code> [--lang python] [--program <slug>] [--domain a.com,b.com] [--allow-internet] [--timeout 30000] [--env KEY=VALUE ..] [--env-file path ..] [--out result.json] [--json]');
+  if (!target) fail('usage: audit poc <script-file|code> [--lang python] [--program <slug>] [--domain a.com,b.com] [--allow-internet] [--timeout 30000] [--env KEY=VALUE ..] [--env-file path ..] [--out result.json] [--json]');
   const providers = loadProviders(values);
-  if (!providers.e2b) fail('E2B is not configured (E2B_API_KEY)');
+  if (!providers.sandbox) fail('sandbox is not configured (AUDIT_SANDBOX_API_KEY + AUDIT_SANDBOX_API_URL + AUDIT_SANDBOX_RUNTIME_URL)');
   const program = values.program ? loadProgramArg(values.program) : undefined;
   const allowedDomains = String(values.domain ?? '').split(',').map((d) => d.trim()).filter(Boolean);
   const envVars = resolvePocEnv(values);
   const options = {
-    e2b: providers.e2b,
+    sandbox: providers.sandbox,
     language: values.lang ?? values.language,
     program,
     allowedDomains,
@@ -1209,59 +1155,64 @@ async function cmdPoc(positionals, values) {
   if (result.exitCode !== undefined && result.exitCode !== null && result.exitCode !== 0) process.exitCode = 1;
 }
 
-async function cmdSubmit(positionals, values) {
+async function cmdExport(positionals, values) {
   const file = positionals[1];
-  const platform = values.platform;
-  if (!file || !platform) fail('usage: proof submit <report.md|draft.json> --platform hackerone|bugcrowd|webhook');
-  if (!PLATFORMS.includes(platform)) fail(`unknown platform: ${platform} (expected ${PLATFORMS.join(', ')})`);
+  const format = values.format ?? 'json';
+  if (!file) fail('usage: audit export <report.md|draft.json> [--format json|markdown|webhook] [--out file] [--dry-run]');
+  if (!EXPORT_FORMATS.includes(format)) fail(`unknown export format: ${format} (expected ${EXPORT_FORMATS.join(', ')})`);
   if (!fs.existsSync(file)) fail(`file not found: ${file}`);
-  const { report, program, credentials } = prepareSubmitContext(file, platform, values);
+  const { report, program, credentials } = prepareExportContext(file, values);
   let gate = null;
   if (!values['skip-gate']) {
-    gate = await evaluatePresubmitGate({ file, report, platform, values, credentials, program });
+    gate = await evaluatePreflightGate({ file, report, values, program });
     if (!gate.ok && !values.force && !values['dry-run']) {
       if (values.json) console.log(JSON.stringify({ ok: false, gate }, null, 2));
-      else console.log(formatPresubmitGate(gate));
-      fail(`pre-submit gate failed (${gate.summary.fail} fail); fix the report or pass --force / --skip-gate`);
+      else console.log(formatPreflightGate(gate));
+      fail(`preflight gate failed (${gate.summary.fail} fail); fix the report or pass --force / --skip-gate`);
     }
     if (!gate.ok && values['dry-run'] && !values.force) process.exitCode = 1;
   }
-  const result = await submitReport({
-    platform,
+  const result = await exportReport({
+    format,
     report,
     credentials,
     dryRun: values['dry-run'],
   });
+  if (values.out && result.content) {
+    fs.mkdirSync(path.dirname(path.resolve(values.out)), { recursive: true });
+    fs.writeFileSync(values.out, result.content);
+  }
   if (values.json) {
     console.log(JSON.stringify(gate ? { ...result, gate } : result, null, 2));
     return;
   }
   if (gate) printGateSummary(gate, { forced: values.force });
   if (result.dryRun) {
-    console.log(`dry-run ${platform}: ${result.request.method} ${result.request.url}`);
+    console.log(`dry-run webhook: ${result.request.method} ${result.request.url}`);
     console.log(JSON.stringify(result.request.body, null, 2));
+  } else if (result.content) {
+    if (values.out) console.log(`exported: ${values.out}`);
+    else process.stdout.write(safeText(result.content));
   } else {
-    console.log(`submitted to ${platform}: HTTP ${result.status}${result.reportUrl ? `  ${result.reportUrl}` : ''}`);
+    console.log(`exported via webhook: HTTP ${result.status}`);
   }
 }
 
 async function cmdPreflight(positionals, values) {
   const file = positionals[1];
-  const platform = values.platform ?? 'hackerone';
-  if (!file) fail('usage: proof preflight <report.md|draft.json> --platform hackerone|bugcrowd|webhook [--program slug] [--online] [--json]');
-  if (!PLATFORMS.includes(platform)) fail(`unknown platform: ${platform} (expected ${PLATFORMS.join(', ')})`);
+  if (!file) fail('usage: audit preflight <report.md|draft.json> [--program slug] [--online] [--json]');
   if (!fs.existsSync(file)) fail(`file not found: ${file}`);
-  const { report, program, credentials } = prepareSubmitContext(file, platform, values);
-  const gate = await evaluatePresubmitGate({ file, report, platform, values, credentials, program });
+  const { report, program } = prepareExportContext(file, values);
+  const gate = await evaluatePreflightGate({ file, report, values, program });
   if (values.json) console.log(JSON.stringify(gate, null, 2));
-  else console.log(formatPresubmitGate(gate));
+  else console.log(formatPreflightGate(gate));
   if (!gate.ok) process.exitCode = 1;
 }
 
 async function cmdBrowser(positionals, values) {
   const url = positionals[1];
-  if (!url) fail('usage: proof browser <url> [--screenshot shot.png] [--json]');
-  if (!isChromeAvailable()) fail('Chrome/Chromium not found (set CHROME_PATH)');
+  if (!url) fail('usage: audit browser <url> [--screenshot shot.png] [--json]');
+  if (!isChromeAvailable()) fail('Chrome/Chromium not found (set AUDIT_CHROME_PATH)');
   const result = await visitPage(url, { screenshotPath: values.screenshot, timeoutMs: parseNumber(values.timeout, 20000, '--timeout') });
   if (values.json) {
     console.log(JSON.stringify({ ...result, screenshot: undefined, screenshotBytes: result.screenshot?.length ?? 0 }, null, 2));
@@ -1299,17 +1250,16 @@ function mapSemgrepSeverityList(value) {
 function cmdProviders(values) {
   const status = providerStatus(process.env);
   const binaries = {
-    semgrep: semgrepInstalled({ bin: process.env.SEMGREP_BIN || 'semgrep' }),
-    nuclei: nucleiInstalled({ bin: process.env.NUCLEI_BIN || 'nuclei' }),
+    semgrep: semgrepInstalled({ bin: process.env.AUDIT_SEMGREP_BIN || 'semgrep' }),
+    nuclei: nucleiInstalled({ bin: process.env.AUDIT_NUCLEI_BIN || 'nuclei' }),
   };
   if (values.json) {
-    console.log(JSON.stringify({ ...status, binaries, llm: { configured: isLlmConfigured(process.env), envVar: 'LLM_API_KEY', model: resolveLlmConfig(process.env).model } }, null, 2));
+    console.log(JSON.stringify({ ...status, binaries, llm: { configured: isLlmConfigured(process.env), envVar: 'AUDIT_LLM_BASE_URL + AUDIT_LLM_MODEL + AUDIT_LLM_API_KEY' } }, null, 2));
   } else {
     for (const [name, info] of Object.entries(status)) {
       console.log(`${name.padEnd(10)} ${info.configured ? 'configured' : 'not configured'} (${info.envVar})`);
     }
-    const llm = resolveLlmConfig(process.env);
-    console.log(`${'llm'.padEnd(10)} ${isLlmConfigured(process.env) ? 'configured' : 'not configured'} (LLM_API_KEY, model=${llm.model})`);
+    console.log(`${'llm'.padEnd(10)} ${isLlmConfigured(process.env) ? 'configured' : 'not configured'} (AUDIT_LLM_BASE_URL + AUDIT_LLM_MODEL + AUDIT_LLM_API_KEY)`);
     console.log(`${'semgrep'.padEnd(10)} ${binaries.semgrep ? 'installed' : 'not installed'} (binary)`);
     console.log(`${'nuclei'.padEnd(10)} ${binaries.nuclei ? 'installed' : 'not installed'} (binary)`);
   }
@@ -1317,7 +1267,7 @@ function cmdProviders(values) {
 
 function cmdSemgrep(positionals, values) {
   const target = positionals[1];
-  if (!target) fail('usage: proof semgrep <dir> [--config p/security-audit,path] [--severity high] [--exclude pat] [--out file] [--json]');
+  if (!target) fail('usage: audit semgrep <dir> [--config p/security-audit,path] [--severity high] [--exclude pat] [--out file] [--json]');
   const result = scanWithSemgrep({
     target,
     bin: values.bin,
@@ -1345,7 +1295,7 @@ function cmdSemgrep(positionals, values) {
 
 function cmdNuclei(positionals, values) {
   const rawTargets = positionals.slice(1);
-  if (rawTargets.length === 0) fail('usage: proof nuclei <url...|targets.txt> [--program slug] [--templates path] [--severity high,critical] [--header "X-Proof-Research: sierabl"] [--json]');
+  if (rawTargets.length === 0) fail('usage: audit nuclei <url...|targets.txt> [--program slug] [--templates path] [--severity high,critical] [--header "X-Audit-Research: researcher"] [--json]');
   const program = values.program ? loadProgramArg(values.program) : undefined;
   let targets = rawTargets;
   let singleFile = rawTargets.length === 1 && fs.existsSync(rawTargets[0]) && !/^[a-z][a-z0-9+.-]*:\/\//i.test(rawTargets[0]);
@@ -1401,11 +1351,11 @@ function cmdNuclei(positionals, values) {
 async function cmdAi(positionals, values) {
   if (positionals[1] === 'triage') {
     const target = positionals[2];
-    if (!target) fail('usage: proof ai triage <audit.json|findings.json|audit-job-id> [--finding <id|index>] [--program slug] [--out reports/<slug>.json] [--ledger]');
+    if (!target) fail('usage: audit ai triage <audit.json|findings.json|audit-job-id> [--finding <id|index>] [--program slug] [--out reports/<slug>.json] [--ledger]');
     return runTriage(target, { ...values, ai: true });
   }
   const prompt = positionals.slice(1).join(' ').trim();
-  if (!prompt) fail('usage: proof ai <prompt...> [--system ".."] [--max-tokens 2048] [--temperature 0.2]');
+  if (!prompt) fail('usage: audit ai <prompt...> [--system ".."] [--max-tokens 2048] [--temperature 0.2]');
   const client = createLlmClient();
   const messages = [];
   if (values.system) messages.push({ role: 'system', content: values.system });
@@ -1423,10 +1373,10 @@ async function resolveAuditInput(target, values) {
   const looksLikeJob = target && (/^audit-[0-9a-z]+$/i.test(target) || Boolean(values.job));
   if (looksLikeJob) {
     const client = makeClient(values);
-    if (!client.apiKey) fail('MERGEVET_API_KEY is required to fetch an audit job (or pass --api-key)');
+    if (!client.apiKey) fail('AUDIT_API_KEY is required to fetch an audit job (or pass --api-key)');
     return await client.getAudit(target);
   }
-  fail('usage: proof triage <audit.json|findings.json|audit-job-id> [--finding <id|index>] [--program slug] [--out reports/<slug>.json] [--ai] [--ledger]');
+  fail('usage: audit triage <audit.json|findings.json|audit-job-id> [--finding <id|index>] [--program slug] [--out reports/<slug>.json] [--ai] [--ledger]');
 }
 
 async function runTriage(target, values) {
@@ -1460,7 +1410,7 @@ async function runTriage(target, values) {
   if (values.json || !outPath) console.log(JSON.stringify(draft, null, 2));
   else console.log(`draft: ${outPath} (${draft.title})`);
   if (values.ledger) {
-    const entry = addSubmission(ledgerInputFromDraft(draft, { report: outPath }));
+    const entry = addEntry(ledgerInputFromDraft(draft, { report: outPath }));
     if (values.json) console.error(`ledger: ${entry.id} (${entry.program || '-'} · ${entry.status})`);
     else console.log(`ledger: ${entry.id} (${entry.program || '-'} · ${entry.status})`);
   }
@@ -1468,7 +1418,7 @@ async function runTriage(target, values) {
 
 async function cmdTriage(positionals, values) {
   const target = positionals[1] ?? values.job;
-  if (!target) fail('usage: proof triage <audit.json|findings.json|audit-job-id> [--job <audit-job-id>] [--finding <id|index>] [--program slug] [--out reports/<slug>.json] [--ai] [--ledger]');
+  if (!target) fail('usage: audit triage <audit.json|findings.json|audit-job-id> [--job <audit-job-id>] [--finding <id|index>] [--program slug] [--out reports/<slug>.json] [--ai] [--ledger]');
   await runTriage(target, values);
 }
 
@@ -1513,13 +1463,13 @@ async function cmdApi(positionals, values) {
   } else if (sub === 'banks') {
     console.log(JSON.stringify(await client.bankStats(), null, 2));
   } else {
-    fail('usage: proof api health|banks');
+    fail('usage: audit api health|banks');
   }
 }
 
 async function cmdPr(positionals, values) {
   const target = positionals[1];
-  if (!target) fail('usage: proof pr <github-pr-url | diff-file> [--no-wait]');
+  if (!target) fail('usage: audit pr <github-pr-url | diff-file> [--no-wait]');
   const client = makeClient(values);
   let submitted;
   if (/^https?:\/\//i.test(target)) {
@@ -1535,15 +1485,15 @@ async function cmdPr(positionals, values) {
     result = await client.waitForOpenReview(submitted.job_id, { timeoutMs, intervalMs });
   }
   if (values.json) console.log(JSON.stringify(result, null, 2));
-  else if (values['no-wait'] && !isTerminal(result?.status)) console.log(`submitted job: ${result.job_id} (status=${result.status})`);
+  else if (values['no-wait'] && !isTerminal(result?.status)) console.log(`started job: ${result.job_id} (status=${result.status})`);
   else printReview(result);
 }
 
 async function cmdAudit(positionals, values) {
   const target = positionals[1];
-  if (!target) fail('usage: proof audit <dir|github-url> [--repo name] [--ecosystem auto]');
+  if (!target) fail('usage: audit audit <dir|github-url> [--repo name] [--ecosystem auto]');
   const client = makeClient(values);
-  if (!client.apiKey) fail('MERGEVET_API_KEY is required for audits (or pass --api-key)');
+  if (!client.apiKey) fail('AUDIT_API_KEY is required for audits (or pass --api-key)');
   let files;
   let repository = values.repo;
   const excludeDirs = String(values.exclude ?? '').split(',').map((d) => d.trim()).filter(Boolean);
@@ -1582,16 +1532,16 @@ async function cmdAudit(positionals, values) {
     result = await client.waitForAudit(submitted.job_id, { timeoutMs, intervalMs });
   }
   if (values.json) console.log(JSON.stringify(result, null, 2));
-  else if (!isTerminal(result?.status)) console.log(`submitted audit job: ${result.job_id} (status=${result.status})`);
+  else if (!isTerminal(result?.status)) console.log(`started audit job: ${result.job_id} (status=${result.status})`);
   else printAudit(result);
 }
 
 async function cmdProve(positionals, values) {
   const jobId = positionals[1];
   const findingId = positionals[2];
-  if (!jobId || !findingId) fail('usage: proof prove <audit-job-id> <finding-id>');
+  if (!jobId || !findingId) fail('usage: audit prove <audit-job-id> <finding-id>');
   const client = makeClient(values);
-  if (!client.apiKey) fail('MERGEVET_API_KEY is required for prove (or pass --api-key)');
+  if (!client.apiKey) fail('AUDIT_API_KEY is required for prove (or pass --api-key)');
   const result = await client.proveFinding(jobId, findingId);
   console.log(JSON.stringify(result, null, 2));
 }
@@ -1669,8 +1619,8 @@ async function main(argv) {
       return cmdRace(positionals, values);
     case 'monitor':
       return cmdMonitor(positionals, values);
-    case 'submit':
-      return cmdSubmit(positionals, values);
+    case 'export':
+      return cmdExport(positionals, values);
     case 'preflight':
       return cmdPreflight(positionals, values);
     case 'browser':

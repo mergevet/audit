@@ -3,7 +3,7 @@ import path from 'node:path';
 import { REPO_ROOT } from './banks.js';
 
 export function programsDir(root = REPO_ROOT) {
-  return process.env.PROOF_PROGRAMS_DIR || path.join(root, 'programs');
+  return process.env.AUDIT_PROGRAMS_DIR || path.join(root, 'programs');
 }
 
 export function slugify(input) {

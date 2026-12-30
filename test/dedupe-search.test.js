@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkOnline, checkOnlineKeenable } from '../src/dedupe.js';
+import { checkOnlineSearch } from '../src/dedupe.js';
 
-test('checkOnlineKeenable returns normalized limited matches', async () => {
+test('checkOnlineSearch returns normalized limited matches', async () => {
   const calls = [];
-  const keenable = {
+  const search = {
     async search(query, options) {
       calls.push({ query, options });
       return {
@@ -19,7 +19,7 @@ test('checkOnlineKeenable returns normalized limited matches', async () => {
     },
   };
 
-  const result = await checkOnlineKeenable({ query: 'ssrf', keenable, limit: 2 });
+  const result = await checkOnlineSearch({ query: 'ssrf', search, limit: 2 });
   assert.deepEqual(calls, [{ query: 'ssrf', options: { limit: 2 } }]);
   assert.deepEqual(result, {
     ok: true,
@@ -30,9 +30,9 @@ test('checkOnlineKeenable returns normalized limited matches', async () => {
   });
 });
 
-test('checkOnlineKeenable floors limits, forwards timeoutMs and skips empty matches', async () => {
+test('checkOnlineSearch floors limits, forwards timeoutMs and skips empty matches', async () => {
   const calls = [];
-  const keenable = {
+  const search = {
     async search(query, options) {
       calls.push({ query, options });
       return {
@@ -46,7 +46,7 @@ test('checkOnlineKeenable floors limits, forwards timeoutMs and skips empty matc
     },
   };
 
-  const result = await checkOnlineKeenable({ query: 'ssrf', keenable, limit: 2.9, timeoutMs: 1234 });
+  const result = await checkOnlineSearch({ query: 'ssrf', search, limit: 2.9, timeoutMs: 1234 });
   assert.deepEqual(calls[0], { query: 'ssrf', options: { limit: 2, timeoutMs: 1234 } });
   assert.deepEqual(result, {
     ok: true,
@@ -57,13 +57,13 @@ test('checkOnlineKeenable floors limits, forwards timeoutMs and skips empty matc
   });
 });
 
-test('checkOnlineKeenable falls back to limit 5 for invalid limits and handles empty results', async () => {
+test('checkOnlineSearch falls back to limit 5 for invalid limits and handles empty results', async () => {
   for (const limit of [0, -1, 'abc', null, undefined]) {
     let seen;
-    const result = await checkOnlineKeenable({
+    const result = await checkOnlineSearch({
       query: 'ssrf',
       limit,
-      keenable: {
+      search: {
         async search(_query, options) {
           seen = options;
           return { results: [] };
@@ -74,17 +74,17 @@ test('checkOnlineKeenable falls back to limit 5 for invalid limits and handles e
     assert.deepEqual(result, { ok: true, matches: [] });
   }
 
-  const missing = await checkOnlineKeenable({
+  const missing = await checkOnlineSearch({
     query: 'ssrf',
-    keenable: { async search() { return {}; } },
+    search: { async search() { return {}; } },
   });
   assert.deepEqual(missing, { ok: true, matches: [] });
 });
 
-test('checkOnlineKeenable fails open when search throws or rejects', async () => {
-  const rejected = await checkOnlineKeenable({
+test('checkOnlineSearch fails open when search throws or rejects', async () => {
+  const rejected = await checkOnlineSearch({
     query: 'ssrf',
-    keenable: {
+    search: {
       async search() {
         throw new Error('upstream boom');
       },
@@ -92,9 +92,9 @@ test('checkOnlineKeenable fails open when search throws or rejects', async () =>
   });
   assert.deepEqual(rejected, { ok: false, error: 'upstream boom', matches: [] });
 
-  const syncThrow = await checkOnlineKeenable({
+  const syncThrow = await checkOnlineSearch({
     query: 'ssrf',
-    keenable: {
+    search: {
       search() {
         throw new Error('sync boom');
       },
@@ -102,9 +102,9 @@ test('checkOnlineKeenable fails open when search throws or rejects', async () =>
   });
   assert.deepEqual(syncThrow, { ok: false, error: 'sync boom', matches: [] });
 
-  const nonError = await checkOnlineKeenable({
+  const nonError = await checkOnlineSearch({
     query: 'ssrf',
-    keenable: {
+    search: {
       async search() {
         throw 'plain failure';
       },
@@ -113,41 +113,24 @@ test('checkOnlineKeenable fails open when search throws or rejects', async () =>
   assert.deepEqual(nonError, { ok: false, error: 'plain failure', matches: [] });
 });
 
-test('checkOnlineKeenable reports configuration errors without throwing', async () => {
-  for (const keenable of [undefined, null, {}, { search: 'nope' }]) {
-    const result = await checkOnlineKeenable({ query: 'ssrf', keenable });
-    assert.deepEqual(result, { ok: false, error: 'Keenable is not configured', matches: [] });
+test('checkOnlineSearch reports configuration errors without throwing', async () => {
+  for (const search of [undefined, null, {}, { search: 'nope' }]) {
+    const result = await checkOnlineSearch({ query: 'ssrf', search });
+    assert.deepEqual(result, { ok: false, error: 'web search is not configured', matches: [] });
   }
 });
 
-test('checkOnlineKeenable requires a non-empty query', async () => {
+test('checkOnlineSearch requires a non-empty query', async () => {
   let called = false;
-  const keenable = {
+  const search = {
     async search() {
       called = true;
       return { results: [] };
     },
   };
   for (const query of ['', '   ', null, undefined]) {
-    const result = await checkOnlineKeenable({ query, keenable });
+    const result = await checkOnlineSearch({ query, search });
     assert.deepEqual(result, { ok: false, error: 'query is required', matches: [] });
   }
   assert.equal(called, false);
-});
-
-test('existing checkOnline remains unaffected', async () => {
-  const result = await checkOnline({
-    query: 'ssrf',
-    fetchImpl: async () => new Response(JSON.stringify({
-      data: {
-        search: {
-          edges: [{ node: { id: '1', title: 'SSRF', url: 'https://hackerone.com/reports/1' } }],
-        },
-      },
-    }), { status: 200, headers: { 'content-type': 'application/json' } }),
-  });
-  assert.deepEqual(result, {
-    ok: true,
-    matches: [{ id: '1', title: 'SSRF', url: 'https://hackerone.com/reports/1' }],
-  });
 });

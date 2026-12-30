@@ -87,7 +87,7 @@ export class SemgrepError extends Error {
 
 function resolveBin(bin) {
   if (typeof bin === 'string' && bin.trim()) return bin.trim();
-  const envBin = process.env.SEMGREP_BIN;
+  const envBin = process.env.AUDIT_SEMGREP_BIN;
   if (typeof envBin === 'string' && envBin.trim()) return envBin.trim();
   return DEFAULT_BIN;
 }
@@ -404,7 +404,7 @@ export function parseSemgrepJson(json, options = {}) {
  * Never throws. `runner` is injectable for tests.
  */
 export function isInstalled({
-  bin = process.env.SEMGREP_BIN || DEFAULT_BIN,
+  bin = process.env.AUDIT_SEMGREP_BIN || DEFAULT_BIN,
   runner = defaultRunner,
   timeoutMs = 5000,
 } = {}) {
@@ -448,7 +448,7 @@ export function scanWithSemgrep(options = {}) {
   const opts = typeof options === 'string' ? { target: options } : (options ?? {});
   const {
     target,
-    bin = process.env.SEMGREP_BIN || DEFAULT_BIN,
+    bin = process.env.AUDIT_SEMGREP_BIN || DEFAULT_BIN,
     configs,
     severity,
     exclude,

@@ -13,7 +13,7 @@ import semgrepDefault, {
 } from '../src/providers/semgrep.js';
 
 function withTempDir(fn) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-semgrep-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-semgrep-'));
   try {
     return fn(dir);
   } finally {
@@ -570,7 +570,7 @@ test('scanWithSemgrep reports missing binary and timeout paths with install hint
 });
 
 test('scanWithSemgrep validates the target and resolves bin from option or env', () => {
-  const missing = path.join(os.tmpdir(), `proof-semgrep-missing-target-${process.pid}-${Date.now()}`);
+  const missing = path.join(os.tmpdir(), `audit-semgrep-missing-target-${process.pid}-${Date.now()}`);
   let called = false;
   const noopRunner = () => {
     called = true;
@@ -585,9 +585,9 @@ test('scanWithSemgrep validates the target and resolves bin from option or env',
   assert.throws(() => scanWithSemgrep({ runner: noopRunner }), SemgrepError);
   assert.throws(() => scanWithSemgrep(), SemgrepError);
 
-  const saved = process.env.SEMGREP_BIN;
+  const saved = process.env.AUDIT_SEMGREP_BIN;
   try {
-    delete process.env.SEMGREP_BIN;
+    delete process.env.AUDIT_SEMGREP_BIN;
     withTempDir((dir) => {
       const seen = [];
       const mock = (bin, args, opts) => {
@@ -600,7 +600,7 @@ test('scanWithSemgrep validates the target and resolves bin from option or env',
       assert.equal(first.command, 'semgrep');
       assert.deepEqual(first.findings, []);
 
-      process.env.SEMGREP_BIN = 'env-semgrep';
+      process.env.AUDIT_SEMGREP_BIN = 'env-semgrep';
       const second = scanWithSemgrep({ target: dir, runner: mock });
       assert.equal(seen[1].bin, 'env-semgrep');
       assert.equal(second.command, 'env-semgrep');
@@ -620,8 +620,8 @@ test('scanWithSemgrep validates the target and resolves bin from option or env',
       assert.equal(seen[4].args.at(-1), path.basename(dir));
     });
   } finally {
-    if (saved === undefined) delete process.env.SEMGREP_BIN;
-    else process.env.SEMGREP_BIN = saved;
+    if (saved === undefined) delete process.env.AUDIT_SEMGREP_BIN;
+    else process.env.AUDIT_SEMGREP_BIN = saved;
   }
 });
 
@@ -641,9 +641,9 @@ test('isInstalled probes --version via injected runner and resolves bin from env
   assert.equal(isInstalled({ bin: 'x', runner: () => null }), false);
   assert.equal(isInstalled({ bin: 'x', runner: () => { throw new Error('boom'); } }), false);
 
-  const saved = process.env.SEMGREP_BIN;
+  const saved = process.env.AUDIT_SEMGREP_BIN;
   try {
-    process.env.SEMGREP_BIN = 'env-semgrep';
+    process.env.AUDIT_SEMGREP_BIN = 'env-semgrep';
     const seen = [];
     const envRunner = (bin) => {
       seen.push(bin);
@@ -654,12 +654,12 @@ test('isInstalled probes --version via injected runner and resolves bin from env
     assert.equal(isInstalled({ bin: 'opt-semgrep', runner: envRunner }), true);
     assert.equal(seen[1], 'opt-semgrep');
   } finally {
-    if (saved === undefined) delete process.env.SEMGREP_BIN;
-    else process.env.SEMGREP_BIN = saved;
+    if (saved === undefined) delete process.env.AUDIT_SEMGREP_BIN;
+    else process.env.AUDIT_SEMGREP_BIN = saved;
   }
 
   // Real spawnSync path against a binary that cannot exist.
-  assert.equal(isInstalled({ bin: 'proof-no-such-semgrep-binary' }), false);
+  assert.equal(isInstalled({ bin: 'audit-no-such-semgrep-binary' }), false);
 });
 
 test('default export exposes the provider surface', () => {

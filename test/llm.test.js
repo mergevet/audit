@@ -2,25 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LlmError, buildChatRequest, createLlmClient, extractChatText, isLlmConfigured, resolveLlmConfig } from '../src/llm.js';
 
-test('resolveLlmConfig prefers LLM_* then VERIFORGE_AI_MODEL_*', () => {
-  const a = resolveLlmConfig({ LLM_API_KEY: 'k1', LLM_MODEL: 'm1', LLM_BASE_URL: 'https://x/v1' });
+test('resolveLlmConfig reads AUDIT_LLM_* and bundles no endpoint or model', () => {
+  const a = resolveLlmConfig({ AUDIT_LLM_API_KEY: 'k1', AUDIT_LLM_MODEL: 'm1', AUDIT_LLM_BASE_URL: 'https://x/v1' });
   assert.equal(a.apiKey, 'k1');
   assert.equal(a.model, 'm1');
   assert.equal(a.baseUrl, 'https://x/v1');
-  const b = resolveLlmConfig({ VERIFORGE_AI_MODEL_API_KEY: 'k2', VERIFORGE_AI_MODEL_NAME: 'm2', VERIFORGE_AI_MODEL_BASE_URL: 'https://y/v1' });
-  assert.equal(b.apiKey, 'k2');
-  assert.equal(b.model, 'm2');
-  assert.equal(isLlmConfigured({ VERIFORGE_AI_MODEL_API_KEY: 'k2' }), true);
+  assert.deepEqual(resolveLlmConfig({}), { baseUrl: '', model: '', apiKey: '' });
+  assert.equal(isLlmConfigured({ AUDIT_LLM_API_KEY: 'k', AUDIT_LLM_MODEL: 'm', AUDIT_LLM_BASE_URL: 'https://x/v1' }), true);
+  assert.equal(isLlmConfigured({ AUDIT_LLM_API_KEY: 'k' }), false);
   assert.equal(isLlmConfigured({}), false);
 });
 
 test('buildChatRequest builds OpenAI-compatible request', () => {
-  const { url, init } = buildChatRequest({ baseUrl: 'https://router.example/v1/', apiKey: 'secret', model: 'deepseek-test' }, 'hello');
+  const { url, init } = buildChatRequest({ baseUrl: 'https://router.example/v1/', apiKey: 'secret', model: 'model-test' }, 'hello');
   assert.equal(url, 'https://router.example/v1/chat/completions');
   assert.equal(init.method, 'POST');
   assert.equal(init.headers.Authorization, 'Bearer secret');
   const body = JSON.parse(init.body);
-  assert.equal(body.model, 'deepseek-test');
+  assert.equal(body.model, 'model-test');
   assert.deepEqual(body.messages, [{ role: 'user', content: 'hello' }]);
 });
 
@@ -54,12 +53,12 @@ test('chat sends messages, parses string and array content, and errors on non-2x
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url, init });
-    return new Response(JSON.stringify({ model: 'deepseek-test', choices: [{ message: { content: 'pong' } }], usage: { total_tokens: 3 } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ model: 'model-test', choices: [{ message: { content: 'pong' } }], usage: { total_tokens: 3 } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   };
-  const client = createLlmClient({ env: {}, apiKey: 'k', baseUrl: 'https://router.example/v1', model: 'deepseek-test', fetchImpl });
+  const client = createLlmClient({ env: {}, apiKey: 'k', baseUrl: 'https://router.example/v1', model: 'model-test', fetchImpl });
   const result = await client.chat([{ role: 'system', content: 'be brief' }, { role: 'user', content: 'ping' }]);
   assert.equal(result.text, 'pong');
-  assert.equal(result.model, 'deepseek-test');
+  assert.equal(result.model, 'model-test');
   assert.equal(calls[0].url, 'https://router.example/v1/chat/completions');
 
   assert.equal(extractChatText({ choices: [{ message: { content: [{ type: 'text', text: 'a' }, { text: 'b' }] } }] }), 'ab');
@@ -68,5 +67,5 @@ test('chat sends messages, parses string and array content, and errors on non-2x
   await assert.rejects(() => failing.chat('hi'), (err) => err instanceof LlmError && err.status === 401 && /bad key/.test(err.message));
 
   const noKey = createLlmClient({ env: {} });
-  await assert.rejects(() => noKey.chat('hi'), /LLM_API_KEY is not set/);
+  await assert.rejects(() => noKey.chat('hi'), /LLM is not configured/);
 });

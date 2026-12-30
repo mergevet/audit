@@ -1,58 +1,94 @@
 #!/usr/bin/env bash
-# Refresh the curated banks into ./data (gitignored).
-#   - Bug Bank        : veriforgeai/veriforge (public) services/platform-go/bugbank/seed
-#   - Security Bank   : veriforgeai/sec-bank (private) data/patterns.jsonl + stats
-#   - Security index  : /root/sec-bank/data/index.json on the Siera Labs VPS (optional)
+# Refresh the local pattern-bank data under ./data (gitignored).
+#
+# Bank data is not bundled with this repository. Point the script at a local
+# copy or at git URLs you control:
+#
+#   AUDIT_BANK_SOURCE_DIR=/path/to/banks npm run fetch-data
+#     Copies bug-bank/, sec-bank/ and bug-bank-entry.schema.json from that
+#     directory into ./data when present.
+#
+#   AUDIT_BUG_BANK_URL=<git-url> AUDIT_SECURITY_BANK_URL=<git-url> npm run fetch-data
+#     Clones or fast-forward pulls each bank repository into ./data.
+#     Use your own git credentials; no token is embedded in a URL here.
+#
+# With neither set, the script explains the options and exits non-zero.
+# The bundled packs/ still work without bank data.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DATA="$ROOT/data"
-TOKEN="${GITHUB_TOKEN:-}"
-if [ -z "$TOKEN" ] && [ -f "$ROOT/../Github" ]; then
-  TOKEN="$(tr -d '\n\r ' < "$ROOT/../Github")"
-fi
-
 mkdir -p "$DATA"
 
-echo "==> Security Bank (veriforgeai/sec-bank, private)"
-if [ -d "$DATA/sec-bank/.git" ]; then
-  if [ -n "$TOKEN" ]; then
-    git -C "$DATA/sec-bank" -c http.extraHeader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
-      pull --ff-only --depth 1 >/dev/null 2>&1 || echo "    (skipped pull; local copy kept)"
+fetch_git() {
+  local url="$1" dest="$2" label="$3"
+  if [ -d "$dest/.git" ]; then
+    echo "==> $label (pull)"
+    git -C "$dest" pull --ff-only --depth 1 >/dev/null 2>&1 \
+      || echo "    (skipped pull; local copy kept)"
   else
-    git -C "$DATA/sec-bank" pull --ff-only --depth 1 >/dev/null 2>&1 || echo "    (skipped pull; no token)"
+    echo "==> $label (clone)"
+    GIT_TERMINAL_PROMPT=0 git clone --depth 1 "$url" "$dest" >/dev/null
   fi
-else
-  if [ -n "$TOKEN" ]; then
-    git clone --depth 1 "https://x-access-token:$TOKEN@github.com/veriforgeai/sec-bank.git" "$DATA/sec-bank" >/dev/null
-    git -C "$DATA/sec-bank" remote set-url origin https://github.com/veriforgeai/sec-bank.git
-  else
-    git clone --depth 1 https://github.com/veriforgeai/sec-bank.git "$DATA/sec-bank" >/dev/null
+}
+
+did_work=0
+
+if [ -n "${AUDIT_BANK_SOURCE_DIR:-}" ]; then
+  SRC="$AUDIT_BANK_SOURCE_DIR"
+  if [ ! -d "$SRC" ]; then
+    echo "AUDIT_BANK_SOURCE_DIR is not a directory: $SRC" >&2
+    exit 1
+  fi
+  for part in bug-bank sec-bank; do
+    if [ -d "$SRC/$part" ]; then
+      echo "==> $part (copy from AUDIT_BANK_SOURCE_DIR)"
+      rm -rf "$DATA/$part"
+      cp -R "$SRC/$part" "$DATA/$part"
+      did_work=1
+    fi
+  done
+  if [ -f "$SRC/bug-bank-entry.schema.json" ]; then
+    cp "$SRC/bug-bank-entry.schema.json" "$DATA/"
+    did_work=1
   fi
 fi
 
-# data/index.json is gitignored upstream; pull it from the VPS when missing.
-if [ ! -s "$DATA/sec-bank/data/index.json" ] && [ -f "$ROOT/../login-vps.sh" ]; then
-  echo "==> security index (from VPS /root/sec-bank/data/index.json)"
-  ( cd "$ROOT/.." && timeout 120 bash ./login-vps.sh 'cat /root/sec-bank/data/index.json' ) \
-    > "$DATA/sec-bank/data/index.json" 2>/dev/null || {
-      rm -f "$DATA/sec-bank/data/index.json"
-      echo "    (could not pull index; search will embed on the fly)"
-    }
+if [ -n "${AUDIT_BUG_BANK_URL:-}" ]; then
+  fetch_git "$AUDIT_BUG_BANK_URL" "$DATA/bug-bank-repo" "bug bank"
+  if [ -d "$DATA/bug-bank-repo/bug-bank" ]; then
+    rm -rf "$DATA/bug-bank"
+    cp -R "$DATA/bug-bank-repo/bug-bank" "$DATA/bug-bank"
+  fi
+  did_work=1
 fi
 
-echo "==> Bug Bank (veriforgeai/veriforge, public sparse checkout)"
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
-GIT_TERMINAL_PROMPT=0 git clone --depth 1 --filter=blob:none --sparse \
-  https://github.com/veriforgeai/veriforge.git "$TMP/vf" >/dev/null 2>&1
-git -C "$TMP/vf" sparse-checkout set services/platform-go/bugbank/seed contracts >/dev/null 2>&1
-rm -rf "$DATA/bug-bank"
-mkdir -p "$DATA/bug-bank"
-cp "$TMP/vf/services/platform-go/bugbank/seed/"*.json "$DATA/bug-bank/"
-cp "$TMP/vf/contracts/bug-bank-entry.schema.json" "$DATA/"
+if [ -n "${AUDIT_SECURITY_BANK_URL:-}" ]; then
+  fetch_git "$AUDIT_SECURITY_BANK_URL" "$DATA/sec-bank" "security bank"
+  did_work=1
+fi
 
-BUG_COUNT="$(ls "$DATA/bug-bank" | wc -l | tr -d ' ')"
-SEC_COUNT="$(wc -l < "$DATA/sec-bank/data/patterns.jsonl" | tr -d ' ')"
+if [ "$did_work" -eq 0 ]; then
+  cat >&2 <<'EOF'
+No bank data source configured.
+
+Set one of:
+  AUDIT_BANK_SOURCE_DIR=/path/to/banks
+  AUDIT_BUG_BANK_URL=<git-url> and/or AUDIT_SECURITY_BANK_URL=<git-url>
+
+Bank data lives in ./data (gitignored) and is not bundled with this
+repository. The bundled packs/ work without it.
+EOF
+  exit 1
+fi
+
+BUG_COUNT=0
+SEC_COUNT=0
+if [ -d "$DATA/bug-bank" ]; then
+  BUG_COUNT="$(find "$DATA/bug-bank" -name '*.json' | wc -l | tr -d ' ')"
+fi
+if [ -f "$DATA/sec-bank/data/patterns.jsonl" ]; then
+  SEC_COUNT="$(wc -l < "$DATA/sec-bank/data/patterns.jsonl" | tr -d ' ')"
+fi
 echo "done: bug-bank=$BUG_COUNT files, sec-bank=$SEC_COUNT patterns"
 rm -f "$DATA/.cache/bug-bank-vectors.json"
