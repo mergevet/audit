@@ -45,6 +45,12 @@ export function addProgram(slug, input = {}, { root = REPO_ROOT, force = false }
     created_at: raw.created_at ?? now,
     updated_at: now,
   };
+  // Optional autonomous-engine configuration: roles, deploy hooks, proxy,
+  // guard policy and engine budgets. Preserved verbatim when supplied.
+  for (const key of ['roles', 'accounts', 'deploy', 'proxy', 'guard', 'engine']) {
+    if (input[key] !== undefined) program[key] = input[key];
+    else if (raw[key] !== undefined) program[key] = raw[key];
+  }
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(program, null, 2)}\n`);
   return program;

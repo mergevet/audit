@@ -12,7 +12,7 @@ test('loads both curated banks plus pattern packs', { skip: !hasData && 'bank da
   assert.equal(banks.stats.banks.bug, 14313);
   assert.equal(banks.stats.banks.security, 22563);
   assert.equal(banks.stats.banks.pack, packCount);
-  assert.equal(banks.stats.total, 35663 + packCount);
+  assert.equal(banks.stats.total, 36876 + packCount);
   assert.ok(banks.byId.has('pb-zipfile-extractall-allows-zip-slip'));
   assert.ok(banks.byId.has('sec-xss-stored-richtext-embed'));
   assert.ok(banks.byId.has('pack-java-spring-spel-injection'));

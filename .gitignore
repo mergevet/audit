@@ -12,3 +12,7 @@ snapshots/
 evidence/
 runbooks/
 ledger.json
+
+# engine state and build output
+state/
+engine/bin/
