@@ -61,7 +61,7 @@ function releaseLock(lockPath) {
 }
 
 export function ledgerPath(root = REPO_ROOT) {
-  return process.env.PROOF_LEDGER || path.join(root, 'ledger.json');
+  return process.env.AUDIT_LEDGER || path.join(root, 'ledger.json');
 }
 
 
@@ -71,7 +71,7 @@ const LEGACY_AMOUNT_FIELD = ['boun', 'ty', '_usd'].join('');
 
 function normalizeSubmission(entry) {
   if (entry === null || typeof entry !== 'object') return entry;
-  if (entry.payout_usd === undefined && entry[LEGACY_AMOUNT_FIELD] !== undefined) {
+  if ((entry.payout_usd === undefined || entry.payout_usd === null) && entry[LEGACY_AMOUNT_FIELD] !== undefined) {
     entry.payout_usd = entry[LEGACY_AMOUNT_FIELD];
   }
   delete entry[LEGACY_AMOUNT_FIELD];

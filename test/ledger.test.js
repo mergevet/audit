@@ -8,7 +8,7 @@ import { addProgram, getProgram, listPrograms } from '../src/programs.js';
 import { normalizeBaseUrl } from '../src/client.js';
 
 test('ledger add/update/list/summary lifecycle', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-ledger-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-ledger-'));
   const file = path.join(dir, 'ledger.json');
   const first = addSubmission({ program: 'acme', title: 'IDOR invoice', severity: 'High', status: 'submitted' }, { file });
   assert.match(first.id, /^sub-/);
@@ -46,7 +46,7 @@ test('base URL must be https or loopback http', () => {
 });
 
 test('legacy ledger amount field is normalized on load', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-ledger-legacy-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-ledger-legacy-'));
   const file = path.join(dir, 'ledger.json');
   const legacyField = ['boun', 'ty', '_usd'].join('');
   const entry = { id: 'sub-legacy', program: 'acme', title: 'Paid finding', status: 'paid' };
@@ -61,4 +61,8 @@ test('legacy ledger amount field is normalized on load', () => {
   zero[legacyField] = 500;
   fs.writeFileSync(file, JSON.stringify([zero]));
   assert.equal(loadLedger(file).submissions[0].payout_usd, 0);
+  const nulled = { id: 'sub-null', program: 'acme', title: 'Null', status: 'paid', payout_usd: null };
+  nulled[legacyField] = 500;
+  fs.writeFileSync(file, JSON.stringify([nulled]));
+  assert.equal(loadLedger(file).submissions[0].payout_usd, 500);
 });
